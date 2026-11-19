@@ -68,9 +68,11 @@ final class IslandModel: ObservableObject {
     private var server: SocketServer?
     private var sweepTimer: Timer?
     private var agyUsageTimer: Timer?
+    private var agyScanTimer: Timer?
     private var agyUsageRefreshWork: DispatchWorkItem?
     private var isFetchingAgyUsage = false
     private var isFetchingClaudeUsage = false
+    private var isScanningAgy = false
     private var peekClear: DispatchWorkItem?
     private var transcripts: [String: TranscriptState] = [:]
     private var transcriptTasks: [String: Task<Void, Never>] = [:]
@@ -99,8 +101,12 @@ final class IslandModel: ObservableObject {
                 self?.refreshClaudeUsage()
             }
         }
+        agyScanTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshIdleAgy() }
+        }
         refreshAgyUsage()
         refreshClaudeUsage()
+        refreshIdleAgy()
     }
 
     // MARK: derived state
@@ -288,6 +294,49 @@ final class IslandModel: ObservableObject {
             return nil
         }
         return ClaudeUsage.parse(data)
+    }
+
+    private func refreshIdleAgy() {
+        guard !isScanningAgy else { return }
+        isScanningAgy = true
+        Task { [weak self] in
+            let procs = await Task.detached(priority: .utility) {
+                Self.scanInteractiveAgy()
+            }.value
+            guard let self else { return }
+            self.isScanningAgy = false
+            guard let procs else { return }
+            var updated = self.store
+            updated.syncIdleAgy(procs, now: Date().timeIntervalSince1970)
+            if updated != self.store { self.store = updated }
+        }
+    }
+
+    private nonisolated static func scanInteractiveAgy() -> [AgyProcess]? {
+        guard let ps = runOutput("/bin/ps", ["-axo", "pid=,command="]) else { return nil }
+        return AgyProcessScan.interactivePids(psOutput: ps).map { pid in
+            AgyProcess(pid: pid, cwd: processCwd(pid: pid))
+        }
+    }
+
+    private nonisolated static func processCwd(pid: Int32) -> String? {
+        guard let out = runOutput("/usr/sbin/lsof", ["-a", "-p", "\(pid)", "-d", "cwd", "-Fn"]) else { return nil }
+        return out.split(separator: "\n").first { $0.hasPrefix("n") }.map { String($0.dropFirst()) }
+    }
+
+    private nonisolated static func runOutput(_ path: String, _ arguments: [String]) -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     private nonisolated static func runUsageCommand(executablePath: String, arguments: [String]) -> Data? {

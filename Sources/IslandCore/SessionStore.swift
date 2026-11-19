@@ -82,6 +82,12 @@ public struct SessionStore: Equatable, Sendable {
 
     public mutating func apply(_ event: BridgeEvent) {
         guard let id = event.sessionId, !id.isEmpty else { return }
+        if let pid = event.pid {
+            let placeholder = "agy-pid-\(pid)"
+            if placeholder != id {
+                sessions.removeValue(forKey: placeholder)
+            }
+        }
         var s = sessions[id] ?? Session(id: id, agent: event.agent, project: "unknown", startedAt: event.ts, lastEventAt: event.ts)
         s.lastEventAt = event.ts
         if let cwd = event.cwd { s.project = (cwd as NSString).lastPathComponent }
@@ -136,6 +142,29 @@ public struct SessionStore: Equatable, Sendable {
             break
         }
         sessions[id] = s
+    }
+
+    public mutating func syncIdleAgy(_ procs: [AgyProcess], now: Double) {
+        let livePids = Set(procs.map(\.pid))
+        sessions = sessions.filter { id, s in
+            guard id.hasPrefix("agy-pid-") else { return true }
+            return s.pid.map(livePids.contains) ?? false
+        }
+        var ownedPids = Set(sessions.values.compactMap { $0.agent == .agy ? $0.pid : nil })
+        for proc in procs where !ownedPids.contains(proc.pid) {
+            let id = "agy-pid-\(proc.pid)"
+            let project = proc.cwd.flatMap { $0.isEmpty ? nil : ($0 as NSString).lastPathComponent } ?? "unknown"
+            sessions[id] = Session(
+                id: id,
+                agent: .agy,
+                project: project,
+                state: .idle,
+                startedAt: now,
+                lastEventAt: now,
+                pid: proc.pid
+            )
+            ownedPids.insert(proc.pid)
+        }
     }
 
     // Ends sessions whose agent process is gone, then drops what has lingered long enough.
