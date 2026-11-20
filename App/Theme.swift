@@ -40,7 +40,7 @@ enum Theme {
 extension Session {
     var rowTitle: String {
         guard agent == .agy, let task = taskId else { return project }
-        return title.map { "\(task) · \($0)" } ?? task
+        return title ?? task
     }
 
     var stateLabel: String {
