@@ -4,7 +4,7 @@ public struct TranscriptTally: Sendable {
     private let calendar: Calendar
     private var remainder = Data()
     private var seenMessageIds: Set<String> = []
-    private var tokensByDay: [String: Int] = [:]
+    public private(set) var tokensByDay: [String: Int] = [:]
 
     public private(set) var model: String?
 
@@ -29,6 +29,13 @@ public struct TranscriptTally: Sendable {
         if start < buffer.endIndex {
             remainder = Data(buffer[start...])
         }
+    }
+
+    public mutating func flush() {
+        guard !remainder.isEmpty else { return }
+        let trailing = remainder
+        remainder.removeAll(keepingCapacity: true)
+        ingestLine(trailing)
     }
 
     public func tokens(on day: String) -> Int {
