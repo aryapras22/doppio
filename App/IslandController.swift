@@ -94,9 +94,10 @@ final class IslandController {
     private var notchScreen: NSScreen? { NSScreen.screens.first { $0.safeAreaInsets.top > 0 } }
 
     private func relayout() {
-        guard model.showIsland, !model.live.isEmpty, let screen = notchScreen else {
+        guard model.showIsland, (!model.live.isEmpty || model.peek != nil || model.expanded), let screen = notchScreen else {
             collapseWork?.cancel()
             isHovering = false
+            if model.live.isEmpty, model.expanded { model.expanded = false }
             panel.ignoresMouseEvents = true
             panel.orderOut(nil)
             return
