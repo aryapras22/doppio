@@ -1,8 +1,8 @@
 import Foundation
 
 public struct WeeklyForecast: Equatable, Sendable {
-    public static let windowDuration: Double = 0
-    public static let minimumElapsed: Double = 0
+    public static let windowDuration: Double = 7 * 24 * 3600
+    public static let minimumElapsed: Double = 3600
 
     public let projectedExhaustion: Double
     public let exhaustsBeforeReset: Bool
@@ -13,11 +13,34 @@ public struct WeeklyForecast: Equatable, Sendable {
     }
 
     public static func compute(window: RateLimitWindow, now: Double = Date().timeIntervalSince1970) -> WeeklyForecast? {
-        nil
+        guard window.usedPercentage.isFinite, window.usedPercentage > 0 else {
+            return nil
+        }
+
+        let windowStart = window.resetsAt - windowDuration
+        let elapsed = now - windowStart
+        guard elapsed >= minimumElapsed else {
+            return nil
+        }
+
+        let pace = window.usedPercentage / elapsed
+        let projectedExhaustion = now + max(0, 100 - window.usedPercentage) / pace
+        let exhaustsBeforeReset = projectedExhaustion < window.resetsAt
+        return WeeklyForecast(projectedExhaustion: projectedExhaustion, exhaustsBeforeReset: exhaustsBeforeReset)
     }
 
     public func text(calendar: Calendar = .current) -> String {
-        ""
+        guard exhaustsBeforeReset else {
+            return "at this pace: lasts past reset"
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "EEE HH:mm"
+        let formattedDate = formatter.string(from: Date(timeIntervalSince1970: projectedExhaustion))
+        return "at this pace: out \(formattedDate)"
     }
 }
 
@@ -29,6 +52,15 @@ public struct WeeklyForecastPeekTracker: Equatable, Sendable {
     }
 
     public mutating func shouldPeek(window: RateLimitWindow, forecast: WeeklyForecast?) -> Bool {
-        false
+        guard let forecast, forecast.exhaustsBeforeReset else {
+            return false
+        }
+
+        if let previous = peekedWindowResetsAt, abs(previous - window.resetsAt) < 3600 {
+            return false
+        }
+
+        peekedWindowResetsAt = window.resetsAt
+        return true
     }
 }
