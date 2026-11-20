@@ -6,10 +6,12 @@ public struct WeeklyForecast: Equatable, Sendable {
 
     public let projectedExhaustion: Double
     public let exhaustsBeforeReset: Bool
+    public let projectedAtReset: Double
 
-    public init(projectedExhaustion: Double, exhaustsBeforeReset: Bool) {
+    public init(projectedExhaustion: Double, exhaustsBeforeReset: Bool, projectedAtReset: Double = 0) {
         self.projectedExhaustion = projectedExhaustion
         self.exhaustsBeforeReset = exhaustsBeforeReset
+        self.projectedAtReset = projectedAtReset
     }
 
     public static func compute(window: RateLimitWindow, now: Double = Date().timeIntervalSince1970) -> WeeklyForecast? {
@@ -26,12 +28,17 @@ public struct WeeklyForecast: Equatable, Sendable {
         let pace = window.usedPercentage / elapsed
         let projectedExhaustion = now + max(0, 100 - window.usedPercentage) / pace
         let exhaustsBeforeReset = projectedExhaustion < window.resetsAt
-        return WeeklyForecast(projectedExhaustion: projectedExhaustion, exhaustsBeforeReset: exhaustsBeforeReset)
+        let projectedAtReset = window.usedPercentage * windowDuration / elapsed
+        return WeeklyForecast(
+            projectedExhaustion: projectedExhaustion,
+            exhaustsBeforeReset: exhaustsBeforeReset,
+            projectedAtReset: projectedAtReset
+        )
     }
 
     public func text(calendar: Calendar = .current) -> String {
         guard exhaustsBeforeReset else {
-            return "at this pace: lasts past reset"
+            return "at this pace: ~\(Int(projectedAtReset.rounded()))% at reset"
         }
 
         let formatter = DateFormatter()

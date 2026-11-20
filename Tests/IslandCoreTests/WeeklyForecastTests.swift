@@ -36,6 +36,7 @@ final class WeeklyForecastTests: XCTestCase {
         let forecast = try XCTUnwrap(WeeklyForecast.compute(window: window, now: windowStart + 2 * day))
         XCTAssertEqual(forecast.projectedExhaustion, windowStart + 10 * day, accuracy: 1e-6)
         XCTAssertFalse(forecast.exhaustsBeforeReset)
+        XCTAssertEqual(forecast.projectedAtReset, 70, accuracy: 1e-6)
     }
 
     func testComputeAtMinimumElapsedBoundary() throws {
@@ -82,8 +83,8 @@ final class WeeklyForecastTests: XCTestCase {
         XCTAssertEqual(beforeReset.text(calendar: calendar(gmtOffsetHours: 0)), "at this pace: out Thu 14:00")
         XCTAssertEqual(beforeReset.text(calendar: calendar(gmtOffsetHours: -5)), "at this pace: out Thu 09:00")
 
-        let afterReset = WeeklyForecast(projectedExhaustion: resetsAt + day, exhaustsBeforeReset: false)
-        XCTAssertEqual(afterReset.text(calendar: calendar(gmtOffsetHours: 0)), "at this pace: lasts past reset")
+        let afterReset = WeeklyForecast(projectedExhaustion: resetsAt + day, exhaustsBeforeReset: false, projectedAtReset: 70.4)
+        XCTAssertEqual(afterReset.text(calendar: calendar(gmtOffsetHours: 0)), "at this pace: ~70% at reset")
     }
 
     func testPeekTrackerIgnoresNilAndAfterResetWithoutRecordingWindow() {
