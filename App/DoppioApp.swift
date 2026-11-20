@@ -7,6 +7,8 @@ struct DoppioApp: App {
     @StateObject private var model: IslandModel
     @StateObject private var ticker: FrameTicker
     private let island: IslandController
+    private let ledgerStore: LedgerStore
+    private let historyWindow: HistoryWindowController
 
     init() {
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -15,11 +17,16 @@ struct DoppioApp: App {
         _model = StateObject(wrappedValue: model)
         _ticker = StateObject(wrappedValue: model.menuTicker)
         island = IslandController(model: model)
+        let ledgerStore = LedgerStore(model: model)
+        self.ledgerStore = ledgerStore
+        historyWindow = HistoryWindowController(store: ledgerStore)
     }
 
     var body: some Scene {
         MenuBarExtra {
-            MenuView(model: model)
+            MenuView(model: model) { [historyWindow] in
+                historyWindow.show()
+            }
         } label: {
             // A plain Image only: a custom view with its own observed state here makes MenuBarExtra redraw nonstop.
             let frame = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : ticker.frame % 12
@@ -68,6 +75,7 @@ struct MenuBarLabel: View {
 
 struct MenuView: View {
     @ObservedObject var model: IslandModel
+    let openHistory: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -90,6 +98,13 @@ struct MenuView: View {
             Divider().overlay(Color.roast)
             UsageSectionsView(model: model, inlineReset: false, collapsible: false)
             Divider().overlay(Color.roast)
+            HStack {
+                Text("Usage history").font(Theme.name(13)).foregroundStyle(Color.latte)
+                Spacer()
+                Text("▸").font(Theme.readout(16)).foregroundStyle(Color.mocha)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { openHistory() }
             ToggleLine(title: "Show island on notch", isOn: Binding(get: { model.showIsland }, set: { model.showIsland = $0 }))
             ToggleLine(title: "Pin island open", isOn: Binding(get: { model.pinned }, set: { model.pinned = $0 }))
             ToggleLine(title: "Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
