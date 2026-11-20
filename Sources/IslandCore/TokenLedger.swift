@@ -136,10 +136,22 @@ public struct TokenLedger: Codable, Equatable, Sendable {
             }
             jsonlFiles.sort { $0.path < $1.path }
 
-            var tally = TranscriptTally(calendar: calendar)
+            var tally = TranscriptTally(calendar: Self.isoCalendar(from: calendar))
+            let chunkSize = 65_536
             for fileURL in jsonlFiles {
-                if let data = try? Data(contentsOf: fileURL) {
-                    tally.ingest(data)
+                guard let handle = try? FileHandle(forReadingFrom: fileURL) else { continue }
+                defer { try? handle.close() }
+                while true {
+                    let readChunk = autoreleasepool { () -> Bool in
+                        guard let chunk = try? handle.read(upToCount: chunkSize), !chunk.isEmpty else {
+                            return false
+                        }
+                        tally.ingest(chunk)
+                        return true
+                    }
+                    if !readChunk { break }
+                }
+                autoreleasepool {
                     tally.flush()
                 }
             }
