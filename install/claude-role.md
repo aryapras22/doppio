@@ -1,7 +1,7 @@
 ## Roles
-You plan and validate. agy builders write the code, through the agy-dispatch skill.
+Your usage runs out first, so Gemini does the volume through the agy-dispatch skill. Gemini 4 Neon plans, writes the failing tests, diagnoses and reviews. Gemini 4 Hydrogen builds routine packets. You write the brief and gate the result: read the test diff, rerun the acceptance command, read Neon's review verdict. Do not explore the codebase, write packets, or read full diffs yourself.
 
-Before the first edit to a source file in a task, say who writes it in one line: "dispatching to agy" or "doing it myself because <exception>".
+Before the first edit to a source file in a task, say who writes it in one line: "dispatching to Neon", "dispatching to Hydrogen", or "doing it myself because <exception>".
 
 Do it yourself only when one of these holds:
 - The whole task changes under 20 lines, in one file. Size counts the whole task, so splitting it into small edits does not make it exempt.
