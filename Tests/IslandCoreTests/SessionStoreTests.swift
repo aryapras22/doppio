@@ -138,10 +138,69 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(store.sessions["c1"]?.state, .working)
     }
 
+    private func decodedEvent(agent: Agent, name: String, payload: [String: JSONValue], parentSessionId: String? = nil, ts: Double = 100) throws -> BridgeEvent {
+        var obj: [String: JSONValue] = [
+            "agent": .string(agent.rawValue),
+            "name": .string(name),
+            "ts": .number(ts),
+            "payload": .object(payload),
+        ]
+        if let parentSessionId { obj["parentSessionId"] = .string(parentSessionId) }
+        return try JSONDecoder().decode(BridgeEvent.self, from: JSONEncoder().encode(JSONValue.object(obj)))
+    }
+
     func testBridgeEventRoundTripsThroughJSON() throws {
         let e = claude("PreToolUse", ["tool_name": .string("Bash")], pid: 7)
         let decoded = try JSONDecoder().decode(BridgeEvent.self, from: JSONEncoder().encode(e))
         XCTAssertEqual(decoded, e)
+    }
+
+    func testAgyEventWithParentSessionIdNestsUnderParent() throws {
+        var store = SessionStore()
+        let event = try decodedEvent(
+            agent: .agy,
+            name: "PreInvocation",
+            payload: ["conversationId": .string("a1"), "workspacePaths": .array([.string("/work/agent-island")])],
+            parentSessionId: "c1"
+        )
+        store.apply(event)
+        XCTAssertEqual(store.sessions["a1"]?.parentId, "c1")
+    }
+
+    func testAgyParentSessionIdDoesNotOverrideLinkParent() throws {
+        var store = SessionStore()
+        store.apply(agy("link", ["parent": .string("c9")]))
+        let hook = try decodedEvent(
+            agent: .agy,
+            name: "PreInvocation",
+            payload: ["conversationId": .string("a1"), "workspacePaths": .array([.string("/work/agent-island")])],
+            parentSessionId: "c1",
+            ts: 110
+        )
+        store.apply(hook)
+        XCTAssertEqual(store.sessions["a1"]?.parentId, "c9")
+    }
+
+    func testClaudeEventIgnoresParentSessionId() throws {
+        var store = SessionStore()
+        let event = try decodedEvent(
+            agent: .claude,
+            name: "UserPromptSubmit",
+            payload: ["session_id": .string("c1"), "cwd": .string("/work/web-store")],
+            parentSessionId: "x"
+        )
+        store.apply(event)
+        let session = try XCTUnwrap(store.sessions["c1"])
+        XCTAssertNil(session.parentId)
+    }
+
+    func testBridgeEventDecodesWithoutParentSessionId() throws {
+        let json = #"{"agent":"agy","name":"PreInvocation","ts":100,"payload":{"conversationId":"a1","workspacePaths":["/work/agent-island"],"modelName":"gemini-4-hydrogen-high"}}"#
+        let decoded = try JSONDecoder().decode(BridgeEvent.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded, agy("PreInvocation"))
+
+        let reencoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(decoded))
+        XCTAssertNil(reencoded["parentSessionId"])
     }
 }
 
