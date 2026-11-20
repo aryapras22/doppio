@@ -14,6 +14,20 @@ final class SessionStoreTests: XCTestCase {
         return BridgeEvent(agent: .agy, name: name, ts: ts, payload: .object(p))
     }
 
+    private func agyStatusLine(_ extra: [String: JSONValue] = [:], ts: Double = 100, pid: Int32? = nil) -> BridgeEvent {
+        var p: [String: JSONValue] = [
+            "conversation_id": .string(""),
+            "cwd": .string("/work/doppio"),
+            "model": .object([
+                "id": .string("Gemini 4 Neon (High)"),
+                "display_name": .string("Gemini 4 Neon (High)"),
+                "effort": .string("high"),
+            ]),
+        ]
+        p.merge(extra) { $1 }
+        return BridgeEvent(agent: .agy, name: "StatusLine", ts: ts, pid: pid, payload: .object(p))
+    }
+
     func testClaudeToolCycleAndPermissionRequest() {
         var store = SessionStore()
         store.apply(claude("UserPromptSubmit"))
@@ -72,6 +86,34 @@ final class SessionStoreTests: XCTestCase {
         XCTAssertEqual(s?.model, "claude-opus-5-5")
         XCTAssertEqual(s?.contextPercent, 34)
         XCTAssertEqual(s?.totalTokens, 68_000)
+    }
+
+    func testAgyStatusLineSetsModelOnIdleProcessSession() {
+        var store = SessionStore()
+        store.syncIdleAgy([AgyProcess(pid: 7, cwd: "/work/doppio")], now: 100)
+        store.apply(agyStatusLine(ts: 110, pid: 7))
+
+        XCTAssertEqual(Set(store.sessions.keys), ["agy-pid-7"])
+        XCTAssertEqual(store.sessions["agy-pid-7"]?.model, "Gemini 4 Neon (High)")
+        XCTAssertEqual(store.sessions["agy-pid-7"]?.project, "doppio")
+    }
+
+    func testAgyStatusLineKeysByConversationIdAndTakesProjectFromCwd() {
+        var store = SessionStore()
+        store.apply(agyStatusLine(["conversation_id": .string("a1"), "cwd": .string("/work/doppio")]))
+
+        XCTAssertEqual(Set(store.sessions.keys), ["a1"])
+        XCTAssertEqual(store.sessions["a1"]?.project, "doppio")
+    }
+
+    func testAgyHookDoesNotReplaceStatusLineModel() {
+        var store = SessionStore()
+        store.apply(agyStatusLine(["conversation_id": .string("a1")], ts: 100))
+        store.apply(agy("PreInvocation", ["modelName": .string("gemini-4-neon-high")], ts: 110))
+        XCTAssertEqual(store.sessions["a1"]?.model, "Gemini 4 Neon (High)")
+
+        store.apply(agy("PreInvocation", ["conversationId": .string("a2"), "modelName": .string("gemini-4-neon-high")], ts: 120))
+        XCTAssertEqual(store.sessions["a2"]?.model, "gemini-4-neon-high")
     }
 
     func testSweepEndsDeadPidThenRemovesAfterLinger() {
