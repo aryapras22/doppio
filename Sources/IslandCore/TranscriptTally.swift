@@ -31,7 +31,12 @@ public struct TranscriptTally: Sendable {
         }
     }
 
-    public mutating func flush() {}
+    public mutating func flush() {
+        guard !remainder.isEmpty else { return }
+        let trailing = remainder
+        remainder.removeAll(keepingCapacity: true)
+        ingestLine(trailing)
+    }
 
     public func tokens(on day: String) -> Int {
         tokensByDay[day, default: 0]
