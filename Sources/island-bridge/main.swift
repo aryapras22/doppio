@@ -28,6 +28,9 @@ func agentPid(named names: [String]) -> Int32? {
 }
 
 let env = ProcessInfo.processInfo.environment
+let parentSessionId = agent == .agy
+    ? [env["AGENT_ISLAND_PARENT"], env["CLAUDE_CODE_SESSION_ID"]].compactMap { $0 }.first { !$0.isEmpty }
+    : nil
 let event = BridgeEvent(
     agent: agent,
     name: args[2],
@@ -36,6 +39,7 @@ let event = BridgeEvent(
     terminalApp: env["TERM_PROGRAM"],
     itermSessionId: env["ITERM_SESSION_ID"],
     tmuxPane: env["TMUX_PANE"],
+    parentSessionId: parentSessionId,
     payload: payload
 )
 

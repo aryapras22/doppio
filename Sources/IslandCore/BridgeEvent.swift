@@ -13,10 +13,11 @@ public struct BridgeEvent: Codable, Equatable, Sendable {
     public var terminalApp: String?
     public var itermSessionId: String?
     public var tmuxPane: String?
+    public var parentSessionId: String?
     public var payload: JSONValue
 
     public init(agent: Agent, name: String, ts: Double, pid: Int32? = nil, terminalApp: String? = nil,
-                itermSessionId: String? = nil, tmuxPane: String? = nil, payload: JSONValue) {
+                itermSessionId: String? = nil, tmuxPane: String? = nil, parentSessionId: String? = nil, payload: JSONValue) {
         self.agent = agent
         self.name = name
         self.ts = ts
@@ -24,6 +25,7 @@ public struct BridgeEvent: Codable, Equatable, Sendable {
         self.terminalApp = terminalApp
         self.itermSessionId = itermSessionId
         self.tmuxPane = tmuxPane
+        self.parentSessionId = parentSessionId
         self.payload = payload
     }
 

@@ -95,6 +95,7 @@ public struct SessionStore: Equatable, Sendable {
         s.terminalApp = event.terminalApp ?? s.terminalApp
         s.itermSessionId = event.itermSessionId ?? s.itermSessionId
         s.tmuxPane = event.tmuxPane ?? s.tmuxPane
+        if event.agent == .agy, s.parentId == nil, let parent = event.parentSessionId, !parent.isEmpty { s.parentId = parent }
         if event.agent == .agy, s.model == nil, let m = event.payload["modelName"]?.string, !m.isEmpty { s.model = m }
 
         switch (event.agent, event.name) {
