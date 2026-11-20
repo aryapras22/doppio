@@ -23,8 +23,8 @@ public struct UsageLayout: Equatable, Sendable {
     }
 
     public static func make(open: Bool, claudeBars: Int, agyBars: Int, extraLines: Int = 0) -> UsageLayout {
-        guard open else { return UsageLayout(sections: 1, bars: 0) }
-        return UsageLayout(sections: 1 + (agyBars > 0 ? 1 : 0), bars: claudeBars + agyBars)
+        guard open else { return UsageLayout(sections: 1, bars: 0, extraLines: 0) }
+        return UsageLayout(sections: 1 + (agyBars > 0 ? 1 : 0), bars: claudeBars + agyBars, extraLines: extraLines)
     }
 }
 
@@ -55,7 +55,8 @@ public enum IslandGeometry {
                 width: expandedWidth,
                 height: notch.height + headerHeight + CGFloat(rowCount) * rowHeight + 8
                     + CGFloat(usage.sections) * usageSectionHeight
-                    + CGFloat(usage.bars) * usageBarHeight + 10
+                    + CGFloat(usage.bars) * usageBarHeight
+                    + CGFloat(usage.extraLines) * usageSublineHeight + 10
             )
         }
     }

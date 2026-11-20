@@ -74,6 +74,9 @@ final class IslandModel: ObservableObject {
     private var isFetchingClaudeUsage = false
     private var isScanningAgy = false
     private var peekClear: DispatchWorkItem?
+    private var forecastPeek = WeeklyForecastPeekTracker(
+        peekedWindowResetsAt: UserDefaults.standard.object(forKey: "weeklyForecastPeekedResetsAt") as? Double
+    )
     private var transcripts: [String: TranscriptState] = [:]
     private var transcriptTasks: [String: Task<Void, Never>] = [:]
 
@@ -122,6 +125,9 @@ final class IslandModel: ObservableObject {
         live.contains { $0.agent == agent && ($0.state == .working || $0.state == .runningTool) }
     }
     var visibleAgyUsage: [AgyQuotaBucket] { AgyUsage.visible(agyUsage) }
+    var weeklyForecast: WeeklyForecast? {
+        store.rateLimits?.sevenDay.flatMap { WeeklyForecast.compute(window: $0) }
+    }
 
     var mode: IslandMode {
         IslandMode.current(expanded: expanded, pinned: pinned, peeking: peek != nil)
@@ -133,7 +139,7 @@ final class IslandModel: ObservableObject {
     private func usageLayout(open: Bool) -> UsageLayout {
         let claudeBars = (store.rateLimits?.fiveHour != nil ? 1 : 0) + (store.rateLimits?.sevenDay != nil ? 1 : 0)
         let agyBars = visibleAgyUsage.count
-        return UsageLayout.make(open: open, claudeBars: claudeBars, agyBars: agyBars)
+        return UsageLayout.make(open: open, claudeBars: claudeBars, agyBars: agyBars, extraLines: weeklyForecast != nil ? 1 : 0)
     }
 
     /// Top-level sessions in start order, each followed by its builders; a builder whose parent is gone is promoted to top level.
@@ -208,6 +214,9 @@ final class IslandModel: ObservableObject {
     private func handle(_ event: BridgeEvent) {
         let before = event.sessionId.flatMap { store.sessions[$0] }
         store.apply(event)
+        if event.name == "StatusLine" {
+            checkForecastPeek()
+        }
         guard let id = event.sessionId, let after = store.sessions[id] else { return }
         showPeek(from: before, to: after)
         if event.agent == .claude, event.name == "Stop", before?.state == .working || before?.state == .runningTool {
@@ -255,6 +264,7 @@ final class IslandModel: ObservableObject {
             self.isFetchingClaudeUsage = false
             if let limits {
                 self.store.updateRateLimits(limits)
+                self.checkForecastPeek()
             }
         }
     }
@@ -381,11 +391,30 @@ final class IslandModel: ObservableObject {
                             detail: "\(subtitle(for: after))\(turns) · back to Claude")
         }
         guard let item else { return }
+        presentPeek(item)
+    }
+
+    private func presentPeek(_ item: PeekItem) {
         peek = item
         peekClear?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.peek = nil }
         peekClear = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.peekSeconds, execute: work)
+    }
+
+    private func checkForecastPeek() {
+        guard let window = store.rateLimits?.sevenDay,
+              let forecast = WeeklyForecast.compute(window: window),
+              forecastPeek.shouldPeek(window: window, forecast: forecast)
+        else { return }
+        UserDefaults.standard.set(forecastPeek.peekedWindowResetsAt, forKey: "weeklyForecastPeekedResetsAt")
+        presentPeek(PeekItem(
+            sessionId: "",
+            label: "WEEKLY PACE",
+            color: .tomato,
+            title: "Claude Code · \(Int(window.usedPercentage.rounded()))% used",
+            detail: forecast.text()
+        ))
     }
 
     private func recordTotals(_ s: Session) {
