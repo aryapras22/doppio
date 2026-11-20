@@ -11,6 +11,7 @@ swift build -c release
 mkdir -p "$BIN" "$CLAUDE/skills" "$AGY/agents"
 cp .build/release/island-bridge .build/release/cc-agy "$BIN/"
 cp install/claude-statusline.sh "$BIN/agent-island-statusline.sh"
+cp install/agy-statusline.sh "$BIN/agent-island-agy-statusline.sh"
 cp install/strict-role-hook.sh "$BIN/agent-island-strict-role.sh"
 cp agents/builder.md "$AGY/agents/builder.md"
 cp -R skills/agy-dispatch "$CLAUDE/skills/"
@@ -32,6 +33,18 @@ if [ "$(jq 'has("agent-island")' "$AGY/hooks.json")" = false ]; then
   cp "$AGY/hooks.json" "$AGY/hooks.json.bak-agent-island"
   jq --slurpfile new install/agy-hooks.json '. + $new[0]' "$AGY/hooks.json" > "$AGY/hooks.json.tmp"
   mv "$AGY/hooks.json.tmp" "$AGY/hooks.json"
+fi
+
+AGY_SETTINGS=$HOME/.gemini/antigravity-cli/settings.json
+if [ -f "$AGY_SETTINGS" ]; then
+  agy_sl=$(jq -r '.statusLine.command // empty' "$AGY_SETTINGS")
+  if [ -n "$agy_sl" ] && [[ "$agy_sl" != *"agent-island-agy-statusline.sh"* ]]; then
+    cp "$AGY_SETTINGS" "$AGY_SETTINGS.bak-agent-island"
+    jq --arg wrapper "$BIN/agent-island-agy-statusline.sh" --arg sq "'" \
+      '.statusLine.command = $wrapper + " " + $sq + (.statusLine.command | gsub($sq; $sq + "\\" + $sq + $sq)) + $sq' \
+      "$AGY_SETTINGS" > "$AGY_SETTINGS.tmp"
+    mv "$AGY_SETTINGS.tmp" "$AGY_SETTINGS"
+  fi
 fi
 
 if [ "$(jq 'has("statusLine")' "$CLAUDE/settings.json")" = false ]; then
