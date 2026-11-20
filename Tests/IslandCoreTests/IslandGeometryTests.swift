@@ -34,23 +34,4 @@ final class IslandGeometryTests: XCTestCase {
         XCTAssertFalse(collapsed.contains(CGPoint(x: 300, y: 850)))
         XCTAssertTrue(expanded.contains(CGPoint(x: 300, y: 850)))
     }
-
-    func testUsageExtraLinesAdjustsExpandedHeightOnlyWhenOpen() {
-        let openBase = UsageLayout.make(open: true, claudeBars: 2, agyBars: 0)
-        let openWithExtra = UsageLayout.make(open: true, claudeBars: 2, agyBars: 0, extraLines: 1)
-        XCTAssertEqual(openWithExtra.extraLines, 1)
-        XCTAssertEqual(IslandGeometry.usageSublineHeight, 14)
-
-        let baseHeight = IslandGeometry.shapeSize(mode: .expanded, notch: notch, rowCount: 2, usage: openBase).height
-        let extraHeight = IslandGeometry.shapeSize(mode: .expanded, notch: notch, rowCount: 2, usage: openWithExtra).height
-        XCTAssertEqual(extraHeight, baseHeight + IslandGeometry.usageSublineHeight)
-
-        let closedBase = UsageLayout.make(open: false, claudeBars: 2, agyBars: 0)
-        let closedWithExtra = UsageLayout.make(open: false, claudeBars: 2, agyBars: 0, extraLines: 1)
-        XCTAssertEqual(closedWithExtra.extraLines, 0)
-        XCTAssertEqual(
-            IslandGeometry.shapeSize(mode: .expanded, notch: notch, rowCount: 2, usage: closedWithExtra),
-            IslandGeometry.shapeSize(mode: .expanded, notch: notch, rowCount: 2, usage: closedBase)
-        )
-    }
 }

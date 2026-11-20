@@ -100,21 +100,13 @@ struct PeekView: View {
                 Text(peek.detail).font(Theme.readout(13)).foregroundStyle(Color.mocha).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if session != nil {
-                Text("CLICK\nTO JUMP").font(Theme.readout(14)).foregroundStyle(Color.amber).multilineTextAlignment(.trailing)
-            }
+            Text("CLICK\nTO JUMP").font(Theme.readout(14)).foregroundStyle(Color.amber).multilineTextAlignment(.trailing)
         }
         .padding(.horizontal, 20)
         .padding(.top, model.notch.height)
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if let session {
-                model.jump(to: session)
-            } else {
-                model.expanded = true
-            }
-        }
+        .onTapGesture { if let session { model.jump(to: session) } }
     }
 }
 
@@ -235,8 +227,7 @@ struct UsageSectionsView: View {
                     percentage: item.window.usedPercentage,
                     resetsAt: item.window.resetsAt,
                     fill: .crema,
-                    inlineReset: inlineReset,
-                    forecast: item.label == "WEEKLY" ? model.weeklyForecast : nil
+                    inlineReset: inlineReset
                 )
             }
             if !agyBuckets.isEmpty {
@@ -366,17 +357,9 @@ private struct UsageRow: View {
     let resetsAt: Double
     let fill: Color
     let inlineReset: Bool
-    var forecast: WeeklyForecast? = nil
 
     private var percentageColor: Color {
         percentage > 80 ? .tomato : fill
-    }
-
-    private func forecastText(_ forecast: WeeklyForecast) -> some View {
-        Text(forecast.text())
-            .font(Theme.readout(11))
-            .foregroundStyle(forecast.exhaustsBeforeReset ? Color.tomato : Color.mocha)
-            .lineLimit(1)
     }
 
     private var barLine: some View {
@@ -403,16 +386,7 @@ private struct UsageRow: View {
 
     var body: some View {
         if inlineReset {
-            if let forecast {
-                VStack(alignment: .leading, spacing: 0) {
-                    barLine.frame(height: IslandGeometry.usageBarHeight)
-                    forecastText(forecast)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .frame(height: IslandGeometry.usageSublineHeight)
-                }
-            } else {
-                barLine.frame(height: IslandGeometry.usageBarHeight)
-            }
+            barLine.frame(height: IslandGeometry.usageBarHeight)
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 barLine
@@ -421,10 +395,6 @@ private struct UsageRow: View {
                     .foregroundStyle(Color.mocha)
                     .lineLimit(1)
                     .padding(.leading, 94)
-                if let forecast {
-                    forecastText(forecast)
-                        .padding(.leading, 94)
-                }
             }
         }
     }
