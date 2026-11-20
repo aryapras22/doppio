@@ -2,18 +2,28 @@ import Darwin
 import Foundation
 import IslandCore
 
-/// The detached half of `start` and `continue`: owns one agy process, mirrors its stream to the app, and writes the result block.
-func runBuilder(task: String, promptFile: String, resume: Bool) throws {
+private struct AgyRunResult {
+    var record: RunRecord
+    var passed: Bool
+    var agyFailed: Bool
+    var text: String?
+    var turns: Int?
+    var window: Int?
+    var streamLogPath: String
+}
+
+private func executeAgy(
+    task: String,
+    agyArgs: [String],
+    modelSlug: String?,
+    markReported: Bool,
+    checkPassed: (_ record: RunRecord, _ agyFailed: Bool) -> Bool = { _, agyFailed in !agyFailed },
+    afterSave: ((_ result: AgyRunResult) throws -> Void)? = nil
+) throws -> AgyRunResult {
     guard var record = RunStore.load(task) else { throw Failure(message: "no run record for \(task)") }
     let dir = RunStore.dir(for: task)
-    let prompt = try String(contentsOfFile: promptFile, encoding: .utf8)
     record.runnerPid = getpid()
     RunStore.save(record)
-
-    let slug = Packet.slug(model: record.model, effort: record.effort)
-    var agyArgs = ["-p", prompt, "--output-format", "stream-json", "--model", slug, "--agent", "builder",
-                   "--dangerously-skip-permissions", "--sandbox", "--print-timeout", "30m"]
-    if resume, let id = record.conversationId { agyArgs += ["--conversation", id] }
 
     let bin = ProcessInfo.processInfo.environment["CC_AGY_BIN"] ?? "agy"
     let usePty = ProcessInfo.processInfo.environment["CC_AGY_PTY"] == "1"
@@ -27,9 +37,22 @@ func runBuilder(task: String, promptFile: String, resume: Bool) throws {
     process.environment = env
     let out = Pipe()
     process.standardOutput = out
-    process.standardError = FileHandle(forWritingAtPath: dir.appendingPathComponent("stderr.log").path)
-        ?? { FileManager.default.createFile(atPath: dir.appendingPathComponent("stderr.log").path, contents: nil); return FileHandle.nullDevice }()
-    try process.run()
+    let stderrLog = dir.appendingPathComponent("stderr.log")
+    if !FileManager.default.fileExists(atPath: stderrLog.path) { FileManager.default.createFile(atPath: stderrLog.path, contents: nil) }
+    let stderrHandle = try? FileHandle(forWritingTo: stderrLog)
+    stderrHandle?.seekToEndOfFile()
+    defer { try? stderrHandle?.close() }
+    process.standardError = stderrHandle ?? FileHandle.nullDevice
+
+    do {
+        try process.run()
+    } catch {
+        record.status = .failed
+        record.finishedAt = Date().timeIntervalSince1970
+        if markReported { record.reported = true }
+        RunStore.save(record)
+        throw error
+    }
     record.agyPid = process.processIdentifier
     RunStore.save(record)
 
@@ -37,13 +60,14 @@ func runBuilder(task: String, promptFile: String, resume: Bool) throws {
     if !FileManager.default.fileExists(atPath: streamLog.path) { FileManager.default.createFile(atPath: streamLog.path, contents: nil) }
     let log = try FileHandle(forWritingTo: streamLog)
     log.seekToEndOfFile()
+    defer { try? log.close() }
 
     var tally = RunTally()
     var finalText: String?
     var resultStatus: String?
     var turns: Int?
     var linked = false
-    let window = ContextWindows.size(for: slug)
+    let window = modelSlug.flatMap { ContextWindows.size(for: $0) }
     var buffer = Data()
 
     func handle(line: String) {
@@ -86,22 +110,33 @@ func runBuilder(task: String, promptFile: String, resume: Bool) throws {
             if !line.isEmpty { handle(line: line) }
         }
     }
+    if !buffer.isEmpty {
+        let line = String(decoding: buffer, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !line.isEmpty { handle(line: line) }
+    }
     process.waitUntilExit()
 
     let agyFailed = process.terminationStatus != 0 || resultStatus?.uppercased() == "ERROR" || resultStatus == nil
-    let acceptance = run("sh", ["-c", record.acceptance], cwd: record.worktree)
-    let passed = !agyFailed && acceptance.status == 0
+    let passed = checkPassed(record, agyFailed)
     record.status = passed ? .success : .failed
     record.finishedAt = Date().timeIntervalSince1970
     record.contextPercent = tally.contextPercent(window: window)
     record.checkpoints = tally.checkpoints
     record.inputTokens = tally.inputTokens
     record.outputTokens = tally.outputTokens
+    if markReported { record.reported = true }
     RunStore.save(record)
 
-    let block = resultBlock(record: record, passed: passed, agyFailed: agyFailed, acceptance: acceptance,
-                            turns: turns, window: window, text: finalText, logPath: streamLog.path)
-    try block.write(to: dir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+    let runResult = AgyRunResult(
+        record: record,
+        passed: passed,
+        agyFailed: agyFailed,
+        text: finalText,
+        turns: turns,
+        window: window,
+        streamLogPath: streamLog.path
+    )
+    try afterSave?(runResult)
 
     if let id = record.conversationId {
         var payload: [String: JSONValue] = [
@@ -114,6 +149,57 @@ func runBuilder(task: String, promptFile: String, resume: Bool) throws {
         if let turns { payload["turns"] = .number(Double(turns)) }
         BridgeClient.send(BridgeEvent(agent: .agy, name: "Result", ts: Date().timeIntervalSince1970, payload: .object(payload)))
     }
+
+    return runResult
+}
+
+/// The detached half of `start` and `continue`: owns one agy process, mirrors its stream to the app, and writes the result block.
+func runBuilder(task: String, promptFile: String, resume: Bool) throws {
+    guard let initial = RunStore.load(task) else { throw Failure(message: "no run record for \(task)") }
+    let prompt = try String(contentsOfFile: promptFile, encoding: .utf8)
+    let slug = Packet.slug(model: initial.model, effort: initial.effort)
+    var agyArgs = ["-p", prompt, "--output-format", "stream-json", "--model", slug, "--agent", "builder",
+                   "--dangerously-skip-permissions", "--sandbox", "--print-timeout", "30m"]
+    if resume, let id = initial.conversationId { agyArgs += ["--conversation", id] }
+
+    var acceptance: (status: Int32, output: String) = (0, "")
+    _ = try executeAgy(
+        task: task,
+        agyArgs: agyArgs,
+        modelSlug: slug,
+        markReported: false,
+        checkPassed: { record, agyFailed in
+            acceptance = run("sh", ["-c", record.acceptance], cwd: record.worktree)
+            return !agyFailed && acceptance.status == 0
+        },
+        afterSave: { result in
+            let block = resultBlock(
+                record: result.record,
+                passed: result.passed,
+                agyFailed: result.agyFailed,
+                acceptance: acceptance,
+                turns: result.turns,
+                window: result.window,
+                text: result.text,
+                logPath: result.streamLogPath
+            )
+            try block.write(to: RunStore.dir(for: task).appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+        }
+    )
+}
+
+func runAsk(task: String, prompt: String, modelSlug: String?, mode: String?) throws -> (text: String?, succeeded: Bool) {
+    var agyArgs = ["-p", prompt, "--output-format", "stream-json", "--print-timeout", "30m"]
+    if let modelSlug, !modelSlug.isEmpty { agyArgs += ["--model", modelSlug] }
+    if let mode, !mode.isEmpty { agyArgs += ["--mode", mode] }
+
+    let result = try executeAgy(
+        task: task,
+        agyArgs: agyArgs,
+        modelSlug: modelSlug,
+        markReported: true
+    )
+    return (result.text, result.passed)
 }
 
 func resultBlock(record: RunRecord, passed: Bool, agyFailed: Bool, acceptance: (status: Int32, output: String),

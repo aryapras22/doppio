@@ -11,7 +11,92 @@ func fail(_ message: String) -> Never {
 }
 
 func running() -> [RunRecord] {
-    RunStore.all().filter { $0.status == .running && isAlive($0.runnerPid ?? $0.agyPid) }
+    RunStore.all().filter { !$0.acceptance.isEmpty && $0.status == .running && isAlive($0.runnerPid ?? $0.agyPid) }
+}
+
+func splitModelSlug(_ slug: String?) -> (model: String, effort: String) {
+    guard let slug, !slug.isEmpty else { return ("", "") }
+    let efforts = ["low", "medium", "high", "xhigh", "max"]
+    for effort in efforts {
+        let suffix = "-\(effort)"
+        if slug.hasSuffix(suffix), slug.count > suffix.count {
+            return (String(slug.dropLast(suffix.count)), effort)
+        }
+    }
+    return (slug, "")
+}
+
+func ask(args: [String]) throws {
+    var title: String?
+    var modelSlug: String?
+    var mode: String?
+    var positionals: [String] = []
+    var i = 0
+    while i < args.count {
+        let arg = args[i]
+        switch arg {
+        case "--title":
+            guard i + 1 < args.count else { throw Failure(message: "--title requires a value") }
+            title = args[i + 1]
+            i += 2
+        case "--model":
+            guard i + 1 < args.count else { throw Failure(message: "--model requires a value") }
+            modelSlug = args[i + 1]
+            i += 2
+        case "--mode":
+            guard i + 1 < args.count else { throw Failure(message: "--mode requires a value") }
+            mode = args[i + 1]
+            i += 2
+        case "--":
+            positionals.append(contentsOf: args[(i + 1)...])
+            i = args.count
+        default:
+            if arg.hasPrefix("-") {
+                throw Failure(message: "unknown option \(arg)\n\(usage)")
+            }
+            positionals.append(arg)
+            i += 1
+        }
+    }
+
+    guard let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedTitle.isEmpty else {
+        throw Failure(message: "ask requires a non-empty --title")
+    }
+    if let modelSlug, modelSlug.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        throw Failure(message: "--model cannot be empty")
+    }
+    if let mode, mode != "plan" && mode != "accept-edits" {
+        throw Failure(message: "--mode must be plan or accept-edits")
+    }
+    guard positionals.count == 1 else {
+        throw Failure(message: positionals.isEmpty ? "ask requires a prompt" : "unexpected extra arguments: \(positionals.dropFirst().joined(separator: " "))")
+    }
+    let prompt = positionals[0]
+    guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        throw Failure(message: "ask requires a non-empty prompt")
+    }
+
+    let task = RunStore.nextAskId()
+    let cwd = FileManager.default.currentDirectoryPath
+    let (model, effort) = splitModelSlug(modelSlug)
+    RunStore.save(RunRecord(
+        task: task, title: trimmedTitle, parent: ProcessInfo.processInfo.environment["CLAUDE_CODE_SESSION_ID"],
+        conversationId: nil, model: model, effort: effort, repo: cwd, worktree: cwd, branch: "", base: "",
+        acceptance: "", agyPid: nil, runnerPid: nil, status: .running, rounds: 1,
+        startedAt: Date().timeIntervalSince1970, finishedAt: nil, contextPercent: nil, checkpoints: 0,
+        inputTokens: 0, outputTokens: 0, reported: true
+    ))
+
+    let (text, succeeded) = try runAsk(task: task, prompt: prompt, modelSlug: modelSlug, mode: mode)
+    if let text, !text.isEmpty {
+        print(text, terminator: text.hasSuffix("\n") ? "" : "\n")
+    }
+    if !succeeded {
+        if text == nil || text?.isEmpty == true {
+            FileHandle.standardError.write(Data("cc-agy: \(task) failed; see \(RunStore.dir(for: task).path)\n".utf8))
+        }
+        exit(1)
+    }
 }
 
 func spawnRunner(task: String, promptFile: String, resume: Bool) throws {
@@ -69,14 +154,14 @@ func wait(timeout: Double) {
     let deadline = Date().addingTimeInterval(timeout)
     var printed = false
     while true {
-        for var record in RunStore.all() where record.status == .running && !isAlive(record.runnerPid ?? record.agyPid) && record.runnerPid != nil {
+        for var record in RunStore.all() where !record.acceptance.isEmpty && record.status == .running && !isAlive(record.runnerPid ?? record.agyPid) && record.runnerPid != nil {
             record.status = .failed
             record.finishedAt = Date().timeIntervalSince1970
             RunStore.save(record)
             try? "\(record.task) FAILED (runner died) · see \(RunStore.dir(for: record.task).path)\n"
                 .write(to: RunStore.dir(for: record.task).appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
         }
-        for var record in RunStore.all() where record.status != .running && !record.reported {
+        for var record in RunStore.all() where !record.acceptance.isEmpty && record.status != .running && !record.reported {
             let resultFile = RunStore.dir(for: record.task).appendingPathComponent("result.txt")
             guard let block = try? String(contentsOf: resultFile, encoding: .utf8) else { continue }
             print(block, terminator: "")
@@ -99,15 +184,17 @@ func wait(timeout: Double) {
 }
 
 func status() {
-    for r in RunStore.all() {
+    for r in RunStore.all() where !(r.acceptance.isEmpty && r.status != .running) {
         let ctx = r.contextPercent.map { "ctx ~\(Int($0.rounded()))%" } ?? "ctx --"
         let conv = r.conversationId.map { String($0.prefix(4)) + "…" } ?? "-"
-        print("\(r.task)\t\(r.status.rawValue)\t\(r.model)/\(r.effort)\t\(ctx)\tconv \(conv)\trounds \(r.rounds)\t\(r.worktree)")
+        let modelEffort = r.model.isEmpty ? "-" : (r.effort.isEmpty ? r.model : "\(r.model)/\(r.effort)")
+        print("\(r.task)\t\(r.status.rawValue)\t\(modelEffort)\t\(ctx)\tconv \(conv)\trounds \(r.rounds)\t\(r.worktree)")
     }
 }
 
 func continueRun(task: String, feedback: String) throws {
     guard var record = RunStore.load(task) else { throw Failure(message: "unknown task \(task)") }
+    guard !record.acceptance.isEmpty else { throw Failure(message: "\(task) is an ask, not a builder run") }
     guard record.status != .running else { throw Failure(message: "\(task) is still running") }
     guard record.conversationId != nil else { throw Failure(message: "\(task) never started a conversation") }
     if (record.contextPercent ?? 0) >= rolloverPercent || record.checkpoints > 0 {
@@ -128,7 +215,7 @@ func continueRun(task: String, feedback: String) throws {
 func cancel(task: String) throws {
     guard var record = RunStore.load(task) else { throw Failure(message: "unknown task \(task)") }
     guard record.status == .running else { throw Failure(message: "\(task) is not running") }
-    if let pid = record.runnerPid { kill(-pid, SIGTERM) }
+    if let pid = record.runnerPid { kill(record.acceptance.isEmpty ? pid : -pid, SIGTERM) }
     if let pid = record.agyPid { kill(pid, SIGTERM) }
     record.status = .cancelled
     record.finishedAt = Date().timeIntervalSince1970
@@ -142,7 +229,7 @@ func cancel(task: String) throws {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-let usage = "usage: cc-agy start <packet.md> [--handoff file] | wait [--all] [--timeout s] | status | continue <task> <feedback> | cancel <task>"
+let usage = "usage: cc-agy start <packet.md> [--handoff file] | ask --title <text> [--model <slug>] [--mode plan|accept-edits] <prompt> | wait [--all] [--timeout s] | status | continue <task> <feedback> | cancel <task>"
 do {
     guard let command = args.first else { fail(usage) }
     switch command {
@@ -150,6 +237,8 @@ do {
         guard args.count >= 2 else { fail(usage) }
         let handoff = args.firstIndex(of: "--handoff").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
         try start(packetPath: args[1], handoffPath: handoff)
+    case "ask":
+        try ask(args: Array(args.dropFirst()))
     case "wait":
         let timeout = args.firstIndex(of: "--timeout").flatMap { args.indices.contains($0 + 1) ? Double(args[$0 + 1]) : nil } ?? 540
         wait(timeout: timeout)

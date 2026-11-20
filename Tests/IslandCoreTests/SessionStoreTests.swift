@@ -308,3 +308,58 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(store.sessions.values.first?.project, "cl")
     }
 }
+
+final class RunStoreTests: XCTestCase {
+    func testNextAskIdAllocatesAfterHighestValidAskId() {
+        XCTAssertEqual(RunStore.nextAskId(existing: []), "A1")
+        XCTAssertEqual(RunStore.nextAskId(existing: ["T1", "T2", "T10"]), "A1")
+        XCTAssertEqual(RunStore.nextAskId(existing: ["A1", "A2"]), "A3")
+        XCTAssertEqual(RunStore.nextAskId(existing: ["A1", "A3"]), "A4")
+        XCTAssertEqual(RunStore.nextAskId(existing: ["A", "Afoo", "A0", "A-1", "A+2", "A1b", "a9"]), "A1")
+        XCTAssertEqual(RunStore.nextAskId(existing: ["T4", "Afoo", "A2", "A10", "A0"]), "A11")
+    }
+
+    func testNextAskIdInDirectoryScansExistingEntries() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("doppio-next-ask-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        XCTAssertEqual(RunStore.nextAskId(in: dir), "A1")
+
+        for name in ["T1", "A1", "A3", "Abad"] {
+            try FileManager.default.createDirectory(at: dir.appendingPathComponent(name, isDirectory: true), withIntermediateDirectories: true)
+        }
+        XCTAssertEqual(RunStore.nextAskId(in: dir), "A4")
+    }
+
+    func testRunRecordLinkEventOmitsEmptyModelAndEffort() throws {
+        let ask = RunRecord(
+            task: "A1", title: "check code", parent: "c1", conversationId: "a1", model: "", effort: "",
+            repo: "/work/doppio", worktree: "/work/doppio", branch: "", base: "", acceptance: "",
+            agyPid: 99, runnerPid: 98, status: .running, rounds: 1, startedAt: 100, finishedAt: nil,
+            contextPercent: nil, checkpoints: 0, inputTokens: 0, outputTokens: 0, reported: true
+        )
+        let askEvent = try XCTUnwrap(ask.linkEvent)
+        XCTAssertNil(askEvent.payload["model"])
+        XCTAssertNil(askEvent.payload["effort"])
+        XCTAssertEqual(askEvent.payload["title"]?.string, "check code")
+        XCTAssertEqual(askEvent.payload["parent"]?.string, "c1")
+
+        var store = SessionStore()
+        store.apply(askEvent)
+        store.apply(BridgeEvent(
+            agent: .agy,
+            name: "PreInvocation",
+            ts: 110,
+            payload: .object(["conversationId": .string("a1"), "modelName": .string("gemini-4-neon-high")])
+        ))
+        XCTAssertEqual(store.sessions["a1"]?.model, "gemini-4-neon-high")
+
+        var withModel = ask
+        withModel.model = "gemini-4-neon"
+        withModel.effort = "high"
+        let withModelEvent = try XCTUnwrap(withModel.linkEvent)
+        XCTAssertEqual(withModelEvent.payload["model"]?.string, "gemini-4-neon")
+        XCTAssertEqual(withModelEvent.payload["effort"]?.string, "high")
+    }
+}

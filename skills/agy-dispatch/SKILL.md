@@ -37,14 +37,14 @@ Everything else builds on Hydrogen.
 1. Brief. Claude writes `.plans/brief.md`. No codebase exploration first; Neon does that.
 2. Plan. Neon reads the brief and the code and writes the packets:
    ```
-   agy --model gemini-4-neon-high --mode accept-edits -p "Read .plans/brief.md and the code it touches. Write task packets .plans/T1.md, .plans/T2.md in the format of .plans/FORMAT.md. Packets must not share files. Pick model per the Neon-first cases in .plans/FORMAT.md. Write nothing outside .plans/. Reply with one line per packet: id, model, scope, acceptance."
+   cc-agy ask --title "plan: <short topic>" --model gemini-4-neon-high --mode accept-edits "Read .plans/brief.md and the code it touches. Write task packets .plans/T1.md, .plans/T2.md in the format of .plans/FORMAT.md. Packets must not share files. Pick model per the Neon-first cases in .plans/FORMAT.md. Write nothing outside .plans/. Reply with one line per packet: id, model, scope, acceptance."
    ```
    Claude reads only that reply and runs `git status --short` to confirm nothing outside `.plans/` changed.
 3. Tests. When the acceptance test does not exist yet, the first run of each packet is a Neon test run: `cc-agy start` with `model: gemini-4-neon`, goal "write tests that fail on the current code", acceptance a build-only command (`swift build --build-tests`). Claude reads the test diff, which is short, and runs it to see it fail. This is the one diff Claude always reads, because the tests set the bar.
 4. Build. Edit the packet's model back to its build model and `cc-agy start .plans/T1.md --handoff handoff.md` in the same worktree. Up to 3 packets at once, then `cc-agy wait --all --timeout 540`, repeating while it prints "still running".
 5. Review. Neon reviews each passing build. Headless agy cannot run commands without skipping permissions, so the diff goes into the prompt:
    ```
-   cd <worktree>; agy --model gemini-4-neon-high --mode plan -p "Review this diff against the packet. Read repo files for context, do not edit or run commands. Check correctness <plus the risky cases you name>, and scope creep. Reply PASS, or at most 10 issues as file:line plus one sentence.
+   cd <worktree>; cc-agy ask --title "review T1" --model gemini-4-neon-high --mode plan "Review this diff against the packet. Read repo files for context, do not edit or run commands. Check correctness <plus the risky cases you name>, and scope creep. Reply PASS, or at most 10 issues as file:line plus one sentence.
    PACKET:
    $(cat .plans/T1.md)
    DIFF:
@@ -75,10 +75,10 @@ Everything else builds on Hydrogen.
 ## Read-only agy
 
 ```
-agy --model gemini-4-neon-high --mode plan -p "<question>. Answer in under 30 lines, file:line plus one sentence each."
+cc-agy ask --title "<short topic>" --model gemini-4-neon-high --mode plan "<question>. Answer in under 30 lines, file:line plus one sentence each."
 ```
 
-Plan mode cannot edit files. The prompt goes last, or attach it as `-p='...'`; otherwise `-p` swallows the next flag. Always name an output cap, since Claude pays to read whatever comes back. Neon hallucinates more than Hydrogen (13.9% vs 8.7%), so every claim about code cites file:line and Claude spot-checks one before acting on it. agy has `search_web` but no URL fetch tool.
+Plan mode cannot edit files. Always name an output cap, since Claude pays to read whatever comes back. Neon hallucinates more than Hydrogen (13.9% vs 8.7%), so every claim about code cites file:line and Claude spot-checks one before acting on it. agy has `search_web` but no URL fetch tool.
 
 ## Models
 

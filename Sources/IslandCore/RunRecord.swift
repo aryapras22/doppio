@@ -45,11 +45,11 @@ public struct RunRecord: Codable, Equatable, Sendable {
         var payload: [String: JSONValue] = [
             "conversationId": .string(conversationId),
             "task": .string(task),
-            "model": .string(model),
-            "effort": .string(effort),
             "worktree": .string(worktree),
             "project": .string((repo as NSString).lastPathComponent),
         ]
+        if !model.isEmpty { payload["model"] = .string(model) }
+        if !effort.isEmpty { payload["effort"] = .string(effort) }
         if let title { payload["title"] = .string(title) }
         if let parent { payload["parent"] = .string(parent) }
         if let agyPid { payload["pid"] = .number(Double(agyPid)) }
@@ -86,5 +86,20 @@ public enum RunStore {
     public static func all() -> [RunRecord] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return names.compactMap(load).sorted { $0.startedAt < $1.startedAt }
+    }
+
+    public static func nextAskId(existing: [String]) -> String {
+        let highest = existing.compactMap { name -> Int? in
+            guard name.hasPrefix("A") else { return nil }
+            let suffix = name.dropFirst()
+            guard !suffix.isEmpty, suffix.allSatisfy({ $0 >= "0" && $0 <= "9" }), let n = Int(suffix), n > 0 else { return nil }
+            return n
+        }.max() ?? 0
+        return "A\(highest + 1)"
+    }
+
+    public static func nextAskId(in directory: URL = root) -> String {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        return nextAskId(existing: names)
     }
 }
