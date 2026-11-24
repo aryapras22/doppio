@@ -1,6 +1,6 @@
 ---
 name: agy-dispatch
-description: Use for any coding, debugging, refactor, analysis, research or doc-drafting task that is not one of Claude's exceptions. Gemini 4 Neon plans, diagnoses and reviews, Gemini 4 Hydrogen builds routine packets, and Claude only briefs and gates.
+description: Use for any coding, debugging, refactor, analysis, research or doc-drafting task that is not one of Claude's exceptions. Gemini 4 Neon plans, diagnoses and reviews, Gemini 4 Hydrogen builds routine packets, Gemini 4 Carbon takes the hardest diagnosis and review, and Claude only briefs and gates.
 ---
 
 # agy-dispatch
@@ -32,6 +32,14 @@ A packet builds on Neon, not Hydrogen, when any of these holds:
 
 Everything else builds on Hydrogen.
 
+## Carbon cases
+
+Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more of the codebase and spends more thinking tokens than Neon, and it draws on the same Gemini quota pool, so it is a rung above Neon and never the default. Use it only when one of these holds:
+
+- Diagnosis: Neon's root cause did not survive the repro test, or the cause spans modules and Neon was already wrong once.
+- Adversarial review: the diff touches concurrency, a persisted format or a shared protocol, and a second opinion is worth the quota.
+- Architecture: a brief that changes a shared type or persisted shape, planned before any packet is written.
+
 ## Loop
 
 1. Brief. Claude writes `.plans/brief.md`. No codebase exploration first; Neon does that.
@@ -52,7 +60,7 @@ Everything else builds on Hydrogen.
    ```
    Claude checks test immutability itself: `git diff <test-commit>..HEAD --name-only -- <test dirs>` must be empty.
 6. Gate. Claude reruns the acceptance command, runs `git diff --stat <base>..HEAD`, and reads Neon's verdict. Issues go back through `cc-agy continue T1 "<verdict>"`, one round.
-7. Escalate after that round: Hydrogen packets go to Neon `high`, then Neon `xhigh`, then Claude. Neon packets go to Neon `xhigh`, then Claude.
+7. Escalate after that round: Hydrogen packets go to Neon `high`, then Neon `xhigh`, then Claude. Neon packets go to Neon `xhigh`, then Carbon `high`, then Claude.
 8. Merge passing branches (`agy/T1`) one at a time and run the full suite after each merge.
 
 ## Bugs
@@ -61,6 +69,7 @@ Everything else builds on Hydrogen.
       → Neon test run: write a test that reproduces it, report root cause as file:line
         → Claude runs the test, sees it fail, reads the cause (profiling or bisecting a live bug stays with Claude)
           → build on Neon, acceptance is that test
+    Neon's cause is wrong or the repro test does not fail → repeat the diagnosis run on Carbon high
 
 ## Docs and research
 
@@ -85,10 +94,11 @@ Plan mode cannot edit files. Always name an output cap, since Claude pays to rea
 - `gemini-4-neon-high`: planner, test writer, reviewer, diagnostician, Neon-first builds, research. Context is 512K in Antigravity.
 - `gemini-4-neon-xhigh`: last step before Claude, about 1.7 times the cost of `high`.
 - `gemini-4-neon-medium`: doc drafts.
+- `gemini-4-carbon-high`: hard diagnosis, adversarial review, architecture planning (see Carbon cases). Effort is low, medium or high only; there is no `xhigh`, so a packet with a Carbon model and `effort: xhigh` fails. Shared Gemini pool, no published speed or cost figure against Neon, so check `/usage` after the first runs. Its context window is unconfirmed; the notch percentage assumes 1M.
 - `gemini-4-hydrogen-high`: routine builds and one-module lookups.
 - `gemini-4-argon-high`: quota overflow only (own weekly limit), or code written against docs where a guessed API is costly.
 - `gemini-3.8-flash-*`: mechanical packets or quota overflow.
-- Orchestrator: skip.
+- Orchestrator (including the Carbon-planned `gemini-pro-orchestrator`): skip. It ignores `--effort` and does its own planner and executor hand-offs, which `cc-agy` packets already do.
 
 ## Quota
 
