@@ -48,7 +48,8 @@ public enum AgyUsage {
         let id: String
         let window: String
         let remaining_fraction: Double
-        let reset_time: String
+        let reset_time: String?
+        let disabled: Bool?
     }
 
     public static func parse(_ data: Data) throws -> [AgyQuotaBucket] {
@@ -61,13 +62,17 @@ public enum AgyUsage {
         var result: [AgyQuotaBucket] = []
         for group in root.command.data.groups {
             for bucket in group.buckets {
+                if bucket.disabled == true {
+                    continue
+                }
                 let window: UsageWindow = switch bucket.window {
                 case "5h": .fiveHour
                 case "weekly": .weekly
                 default: throw ParseError.invalidWindow(bucket.window)
                 }
-                guard let date = iso.date(from: bucket.reset_time) ?? isoFractional.date(from: bucket.reset_time) else {
-                    throw ParseError.invalidResetTime(bucket.reset_time)
+                guard let resetTime = bucket.reset_time,
+                      let date = iso.date(from: resetTime) ?? isoFractional.date(from: resetTime) else {
+                    throw ParseError.invalidResetTime(bucket.reset_time ?? "")
                 }
                 result.append(AgyQuotaBucket(
                     id: bucket.id,

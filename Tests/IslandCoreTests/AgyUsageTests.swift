@@ -22,6 +22,51 @@ final class AgyUsageTests: XCTestCase {
         XCTAssertThrowsError(try AgyUsage.parse(Data(#"{"status":"ERROR","response":"not signed in"}"#.utf8)))
     }
 
+    func testParseSkipsDisabledBucketsWithoutResetTime() throws {
+        let json = """
+        {
+          "command": {
+            "data": {
+              "groups": [
+                {
+                  "name": "Gemini Models",
+                  "buckets": [
+                    {
+                      "id": "gemini-5h",
+                      "name": "Five Hour Limit Remaining",
+                      "window": "5h",
+                      "remaining_fraction": 0.75,
+                      "reset_time": "2026-11-18T06:47:58Z"
+                    }
+                  ]
+                },
+                {
+                  "name": "Claude and GPT models",
+                  "buckets": [
+                    {
+                      "id": "3p-5h",
+                      "name": "Five Hour Limit Remaining",
+                      "window": "5h",
+                      "disabled": true,
+                      "remaining_fraction": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+        let buckets = try AgyUsage.parse(Data(json.utf8))
+        XCTAssertEqual(buckets.count, 1)
+        let bucket = try XCTUnwrap(buckets.first)
+        XCTAssertEqual(bucket.id, "gemini-5h")
+        XCTAssertEqual(bucket.group, "Gemini Models")
+        XCTAssertEqual(bucket.window, .fiveHour)
+        XCTAssertEqual(bucket.usedPercentage, 25, accuracy: 0.0001)
+        XCTAssertEqual(bucket.resetsAt, 1_794_984_478)
+    }
+
     // Builders run on Gemini, so its group always shows; other groups only once they have been used. Within a group 5-hour comes first, as in the design.
     func testVisibleBucketsKeepGeminiAndAnyUsedGroup() throws {
         var buckets = try AgyUsage.parse(fixture("agy-usage.json"))
