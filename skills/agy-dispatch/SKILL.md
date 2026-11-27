@@ -36,9 +36,10 @@ Everything else builds on Hydrogen. No packet uses a `gemini-4-neon` or `gemini-
 
 ## Carbon cases
 
-Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more of the codebase and spends more thinking tokens than Neon, and it draws on the same Gemini quota pool, so it is a rung above Neon and never the default. Like Neon it only thinks; a build that needs it uses `gemini-pro-orchestrator`, where Carbon plans and Hydrogen executes. Use it only when one of these holds:
+Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more of the codebase and spends more thinking tokens than Neon, and it draws on the same Gemini quota pool, so it is a rung above Neon and never the default for interactive work. Like Neon it only thinks; a build that needs it uses `gemini-pro-orchestrator`, where Carbon plans and Hydrogen executes. Use it only when one of these holds:
 
-- Diagnosis: Neon's root cause did not survive the repro test, or the cause spans modules and Neon was already wrong once.
+- Deep diagnosis: a long-running root-cause investigation, such as a cause spread across modules, an intermittent failure, or one that needs many hypotheses tested. Start it on Carbon instead of Neon.
+- Neon got stuck: its root cause did not survive the repro test, or it keeps circling the same hypotheses.
 - Adversarial review: the diff touches concurrency, a persisted format or a shared protocol, and a second opinion is worth the quota.
 - Architecture: a brief that changes a shared type or persisted shape, planned before any packet is written.
 
@@ -67,12 +68,14 @@ Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more o
 
 ## Bugs
 
+Neon handles most interactive debugging. Carbon takes deep, long-running investigations from the start, and any bug where Neon gets stuck.
+
     bug report
-      → Neon read-only: root cause as file:line and the test that should reproduce it
+      → Neon read-only (Carbon for a deep investigation): root cause as file:line and the test that should reproduce it
         → Neon Orchestrator test run writes that test
           → Claude runs the test, sees it fail (profiling or bisecting a live bug stays with Claude)
             → build on the Neon Orchestrator, acceptance is that test
-    Neon's cause is wrong or the repro test does not fail → repeat the diagnosis run on Carbon high
+    Neon's cause is wrong, the repro test does not fail, or Neon is stuck → repeat the diagnosis run on Carbon high
 
 ## Docs and research
 
@@ -99,8 +102,8 @@ Plan mode cannot edit files. Always name an output cap, since Claude pays to rea
 | Slug | Efforts | Use |
 |---|---|---|
 | `gemini-4-hydrogen-*` | low, medium, high, xhigh | Default builder (`high`); `medium` for doc drafts and one-module lookups |
-| `gemini-4-neon-*` | low, medium, high, xhigh | Thinking only: plan, diagnose, review, research (`high`); `xhigh` for a second diagnosis |
-| `gemini-4-carbon-*` | low, medium, high | Hardest thinking, see Carbon cases |
+| `gemini-4-neon-*` | low, medium, high, xhigh | Thinking only: plan, interactive debugging, review, research (`high`) |
+| `gemini-4-carbon-*` | low, medium, high | Deep root-cause investigations and bugs Neon got stuck on, see Carbon cases |
 | `gemini-4-argon-*` | low, medium, high | Quota overflow (own weekly limit), or code written against docs where a guessed API is costly |
 | `gemini-pro-orchestrator-neon` | none | Test runs and complex builds |
 | `gemini-pro-orchestrator` | none | Carbon planner, last build rung before Claude |
