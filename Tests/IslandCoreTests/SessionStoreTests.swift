@@ -256,6 +256,38 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(Packet.slug(model: "gemini-4-hydrogen-high", effort: "xhigh"), "gemini-4-hydrogen-high")
     }
 
+    func testOrchestratorModelsKeepSlugWithoutEffortSuffix() throws {
+        let orchestrators = [
+            "gemini-pro-orchestrator",
+            "gemini-pro-orchestrator-neon",
+            "gemini-pro-orchestrator-argon",
+        ]
+        for model in orchestrators {
+            for effort in ["low", "medium", "high", "xhigh", "max"] {
+                XCTAssertEqual(Packet.slug(model: model, effort: effort), model)
+            }
+
+            let defaultEffortPacket = try Packet.parse("---\nid: T32\nmodel: \(model)\nacceptance: swift test\n---\n# Goal\nx")
+            XCTAssertEqual(defaultEffortPacket.effort, Packet.defaultEffort)
+            XCTAssertEqual(defaultEffortPacket.modelSlug, model)
+
+            let explicitEffortPacket = try Packet.parse("---\nid: T32\nmodel: \(model)\neffort: xhigh\nacceptance: swift test\n---\n# Goal\nx")
+            XCTAssertEqual(explicitEffortPacket.modelSlug, model)
+        }
+    }
+
+    func testNonOrchestratorModelsAppendOrPreserveEffortSuffix() throws {
+        XCTAssertEqual(Packet.slug(model: "gemini-4-hydrogen", effort: "high"), "gemini-4-hydrogen-high")
+        XCTAssertEqual(Packet.slug(model: "gemini-4-argon", effort: "xhigh"), "gemini-4-argon-xhigh")
+        XCTAssertEqual(Packet.slug(model: "gemini-4-neon-low", effort: "max"), "gemini-4-neon-low")
+
+        let defaultEffortPacket = try Packet.parse("---\nid: T32\nmodel: gemini-4-hydrogen\nacceptance: swift test\n---\n# Goal\nx")
+        XCTAssertEqual(defaultEffortPacket.modelSlug, "gemini-4-hydrogen-high")
+
+        let suffixedPacket = try Packet.parse("---\nid: T32\nmodel: gemini-4-hydrogen-medium\neffort: xhigh\nacceptance: swift test\n---\n# Goal\nx")
+        XCTAssertEqual(suffixedPacket.modelSlug, "gemini-4-hydrogen-medium")
+    }
+
     private func fixture(_ name: String) throws -> String {
         try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/\(name)"), encoding: .utf8)
     }

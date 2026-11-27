@@ -21,6 +21,7 @@ public struct Packet: Equatable, Sendable {
     public var modelSlug: String { Self.slug(model: model, effort: effort) }
 
     public static func slug(model: String, effort: String) -> String {
+        if model.contains("orchestrator") { return model }
         let efforts = ["low", "medium", "high", "xhigh", "max"]
         if efforts.contains(where: { model.hasSuffix("-\($0)") }) { return model }
         return "\(model)-\(effort)"
