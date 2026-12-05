@@ -117,7 +117,7 @@ Orchestrator slugs take no effort suffix; agy rejects one, and `cc-agy` leaves i
 
 ## Quota
 
-Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to Argon, then `claude-opus-5-5-high`. Building falls back to the Argon Orchestrator, then 3.8 Flash, then `claude-sonnet-5-5-high`, then GPT-OSS. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan.
+Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to Argon, then `claude-opus-5-5-high`. Building falls back to the Argon Orchestrator, then 3.8 Flash, then `claude-sonnet-5-5-high`, then GPT-OSS. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan. When every fallback is out too, follow Claude-only mode in the Roles section of CLAUDE.md: ask the user, and they turn it on with `touch ~/.claude/solo`.
 
 ## Packet
 
