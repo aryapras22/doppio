@@ -206,11 +206,16 @@ final class IslandModel: ObservableObject {
     // MARK: events
 
     private func handle(_ event: BridgeEvent) {
+        let previous = store
         let before = event.sessionId.flatMap { store.sessions[$0] }
         store.apply(event)
         guard let id = event.sessionId, let after = store.sessions[id] else { return }
         showPeek(from: before, to: after)
-        if event.agent == .claude, event.name == "Stop", before?.state == .working || before?.state == .runningTool {
+        let root = after.parentId ?? id
+        // An idle_prompt Notification lands on an already idle session, which already chimed when it stopped.
+        let askedForInput = after.state == .needsYou && before?.state != .needsYou && before?.state != .idle
+        let finishedEverything = Self.isBrewing(root: root, in: previous) && Self.awaitsPrompt(root: root, in: store)
+        if askedForInput || finishedEverything {
             NSSound(named: "Brewed")?.play()
         }
         recordTotals(after)
@@ -220,6 +225,14 @@ final class IslandModel: ObservableObject {
         if event.agent == .agy, event.name == "Result" {
             scheduleAgyUsageRefresh(after: 5)
         }
+    }
+
+    private static func isBrewing(root: String, in store: SessionStore) -> Bool {
+        store.sessions.values.contains { ($0.id == root || $0.parentId == root) && ($0.state == .working || $0.state == .runningTool) }
+    }
+
+    private static func awaitsPrompt(root: String, in store: SessionStore) -> Bool {
+        store.sessions[root]?.agent == .claude && store.sessions[root]?.state == .idle && !isBrewing(root: root, in: store)
     }
 
     private func scheduleAgyUsageRefresh(after delay: TimeInterval) {
