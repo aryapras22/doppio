@@ -70,9 +70,12 @@ public enum AgyUsage {
                 case "weekly": .weekly
                 default: throw ParseError.invalidWindow(bucket.window)
                 }
-                guard let resetTime = bucket.reset_time,
-                      let date = iso.date(from: resetTime) ?? isoFractional.date(from: resetTime) else {
-                    throw ParseError.invalidResetTime(bucket.reset_time ?? "")
+                // agy omits reset_time on buckets with no usage yet, and no longer marks them disabled.
+                guard let resetTime = bucket.reset_time else {
+                    continue
+                }
+                guard let date = iso.date(from: resetTime) ?? isoFractional.date(from: resetTime) else {
+                    throw ParseError.invalidResetTime(resetTime)
                 }
                 result.append(AgyQuotaBucket(
                     id: bucket.id,

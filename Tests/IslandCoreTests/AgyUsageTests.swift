@@ -67,6 +67,16 @@ final class AgyUsageTests: XCTestCase {
         XCTAssertEqual(bucket.resetsAt, 1_794_984_478)
     }
 
+    func testParseSkipsUnusedBucketsWithoutResetTime() throws {
+        let json = """
+        {"command":{"data":{"groups":[
+          {"name":"Gemini Models","buckets":[{"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2026-11-18T06:47:58Z"}]},
+          {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]}
+        ]}}}
+        """
+        XCTAssertEqual(try AgyUsage.parse(Data(json.utf8)).map(\.id), ["gemini-5h"])
+    }
+
     // Builders run on Gemini, so its group always shows; other groups only once they have been used. Within a group 5-hour comes first, as in the design.
     func testVisibleBucketsKeepGeminiAndAnyUsedGroup() throws {
         var buckets = try AgyUsage.parse(fixture("agy-usage.json"))
