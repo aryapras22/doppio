@@ -15,7 +15,18 @@ extension Color {
     static let latte = Color(hex: 0xEED9B7)
     static let amber = Color(hex: 0xFFB000)
     static let mint = Color(hex: 0x8FD3B6)
+    static let sky = Color(hex: 0x7EB6E8)
     static let tomato = Color(hex: 0xE4572E)
+}
+
+extension Agent {
+    var displayName: String {
+        switch self {
+        case .claude: "Claude Code"
+        case .agy: "agy"
+        case .codex: "Codex"
+        }
+    }
 }
 
 enum Theme {
@@ -39,7 +50,7 @@ enum Theme {
 
 extension Session {
     var rowTitle: String {
-        guard agent == .agy, let task = taskId else { return project }
+        guard agent != .claude, let task = taskId else { return project }
         return title ?? task
     }
 

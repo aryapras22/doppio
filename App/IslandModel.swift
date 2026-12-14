@@ -43,7 +43,7 @@ final class IslandModel: ObservableObject {
 
     let menuTicker = FrameTicker()
     @Published private(set) var store = SessionStore() {
-        didSet { menuTicker.run(isBrewing(.claude) || isBrewing(.agy)) }
+        didSet { menuTicker.run(isBrewing(.claude) || isBrewing(.agy) || isBrewing(.codex)) }
     }
     @Published private(set) var totals = IslandModel.loadTotals()
     @Published private(set) var agyUsage: [AgyQuotaBucket] = []
@@ -118,6 +118,9 @@ final class IslandModel: ObservableObject {
     var orderUpCount: Int { live.filter { $0.state == .needsYou }.count }
     var brewingCount: Int { live.filter { $0.state == .working || $0.state == .runningTool }.count }
     var needsYou: Bool { orderUpCount > 0 }
+    func hasLive(_ agent: Agent) -> Bool {
+        live.contains { $0.agent == agent }
+    }
     func isBrewing(_ agent: Agent) -> Bool {
         live.contains { $0.agent == agent && ($0.state == .working || $0.state == .runningTool) }
     }
@@ -160,21 +163,24 @@ final class IslandModel: ObservableObject {
 
     func subtitle(for s: Session) -> String {
         let model = s.model ?? "unknown model"
-        if s.agent == .agy { return "\(model)\(s.effort.map { " / \($0)" } ?? "")" }
+        let prefix = s.agent == .codex ? "Codex · " : ""
+        if s.agent == .agy || (s.agent == .codex && s.taskId != nil) {
+            return "\(prefix)\(model)\(s.effort.map { " / \($0)" } ?? "")"
+        }
         let kids = children(of: s).filter { $0.state != .ended }.count
-        if kids > 0 { return "\(model) · orchestrating \(kids)" }
+        if kids > 0 { return "\(prefix)\(model) · orchestrating \(kids)" }
         if s.state == .idle {
             let minutes = Int((Date().timeIntervalSince1970 - s.lastEventAt) / 60)
-            return "\(model) · idle \(minutes) min"
+            return "\(prefix)\(model) · idle \(minutes) min"
         }
-        return "\(model)\(s.terminalApp.map { " · \($0.replacingOccurrences(of: ".app", with: ""))" } ?? "")"
+        return "\(prefix)\(model)\(s.terminalApp.map { " · \($0.replacingOccurrences(of: ".app", with: ""))" } ?? "")"
     }
 
     // MARK: actions
 
     func stop(_ session: Session) {
-        // A bare SIGTERM on agy makes the cc-agy runner record the run as failed; cancel records it as cancelled.
-        if session.agent == .agy, let task = session.taskId {
+        // A bare SIGTERM on a builder makes the cc-agy runner record the run as failed; cancel records it as cancelled.
+        if session.agent != .claude, let task = session.taskId {
             let ccAgy = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/cc-agy")
             if (try? Process.run(ccAgy, arguments: ["cancel", task])) != nil { return }
         }
@@ -187,7 +193,7 @@ final class IslandModel: ObservableObject {
     }
 
     func jump(to session: Session) {
-        if session.agent == .agy, let task = session.taskId {
+        if session.agent != .claude, let task = session.taskId {
             NSWorkspace.shared.open(RunStore.dir(for: task).appendingPathComponent("result.txt"))
             return
         }
@@ -384,13 +390,14 @@ final class IslandModel: ObservableObject {
         var item: PeekItem?
         if after.state == .needsYou, before?.state != .needsYou {
             item = PeekItem(sessionId: after.id, label: "ORDER UP!", color: .tomato,
-                            title: "\(after.project) · Claude Code", detail: after.detail ?? "needs you")
+                            title: "\(after.project) · \(after.agent.displayName)", detail: after.detail ?? "needs you")
         } else if after.state == .failed, before?.state != .failed {
             item = PeekItem(sessionId: after.id, label: "SPILLED", color: .tomato, title: after.rowTitle, detail: subtitle(for: after))
         } else if after.cupReady, before?.cupReady != true, after.parentId != nil {
             let turns = after.turns > 0 ? " · \(after.turns) turns" : ""
+            let builder = after.agent == .codex ? "codex builder" : "agy builder"
             item = PeekItem(sessionId: after.id, label: "CUP READY", color: .mint,
-                            title: "agy builder \(after.taskId ?? "") · \(after.project)",
+                            title: "\(builder) \(after.taskId ?? "") · \(after.project)",
                             detail: "\(subtitle(for: after))\(turns) · back to Claude")
         }
         guard let item else { return }
@@ -402,8 +409,14 @@ final class IslandModel: ObservableObject {
     }
 
     private func recordTotals(_ s: Session) {
-        guard s.agent == .agy else { return }
-        totals.setAgy(sessionId: s.id, tokens: s.totalTokens, day: Self.today)
+        switch s.agent {
+        case .agy:
+            totals.setAgy(sessionId: s.id, tokens: s.totalTokens, day: Self.today)
+        case .codex:
+            totals.setCodex(sessionId: s.id, tokens: s.totalTokens, day: Self.today)
+        case .claude:
+            return
+        }
         saveTotals()
     }
 
@@ -469,13 +482,22 @@ final class IslandModel: ObservableObject {
         return f.string(from: date)
     }
 
-    /// Run records are the durable source for agy tokens, so a missing or unreadable totals.json loses nothing.
+    /// Run records are the durable source for builder tokens, so a missing or unreadable totals.json loses nothing.
     private static func loadTotals() -> DailyTotals {
         let today = today
         let saved = (try? Data(contentsOf: IslandPaths.totals)).flatMap { try? JSONDecoder().decode(DailyTotals.self, from: $0) }
         var totals = saved?.day == today ? saved! : DailyTotals(day: today)
         for run in RunStore.all() where day(of: Date(timeIntervalSince1970: run.startedAt)) == today {
-            totals.setAgy(sessionId: run.conversationId ?? run.task, tokens: run.inputTokens + run.outputTokens, day: today)
+            let sessionId = run.conversationId ?? run.task
+            let tokens = run.inputTokens + run.outputTokens
+            switch run.effectiveAgent {
+            case .codex:
+                totals.setCodex(sessionId: sessionId, tokens: tokens, day: today)
+            case .agy:
+                totals.setAgy(sessionId: sessionId, tokens: tokens, day: today)
+            case .claude:
+                break
+            }
         }
         return totals
     }

@@ -31,7 +31,9 @@ struct PixelView: View {
 }
 
 enum Sprites {
-    private static let bodyPalette: [Character: Color] = ["L": .latte, "E": .espresso, "M": .mocha, "C": .crema, "A": .amber, "G": .mint]
+    private static let bodyPalette: [Character: Color] = [
+        "L": .latte, "E": .espresso, "M": .mocha, "C": .crema, "A": .amber, "G": .mint, "S": .sky,
+    ]
 
     static let barista = Sprite(rows: [
         ".....AA.....",
@@ -65,7 +67,29 @@ enum Sprites {
         "..MM....MM..",
     ], palette: bodyPalette)
 
-    static func robot(for agent: Agent) -> Sprite { agent == .claude ? barista : pourOver }
+    static let codex = Sprite(rows: [
+        "...S....S...",
+        "..LLLLLLLL..",
+        ".LEEEEEEEEL.",
+        ".LESEEEEEEL.",
+        ".LEESEEEEEL.",
+        ".LESEESSSEL.",
+        ".LEEEEEEEEL.",
+        "..LLLLLLLL..",
+        ".....MM.....",
+        ".LLLLLLLLLL.",
+        ".LLSSSSSSLL.",
+        "..LLLLLLLL..",
+        "..MM....MM..",
+    ], palette: bodyPalette)
+
+    static func robot(for agent: Agent) -> Sprite {
+        switch agent {
+        case .claude: barista
+        case .agy: pourOver
+        case .codex: codex
+        }
+    }
 
     private static let menuSteamFrames: [[String]] = [
         ["....a..a....", "...a..a....."],
@@ -104,6 +128,23 @@ enum Sprites {
             "...LLLL...",
             "..MM..MM..",
         ], palette: ["L": .latte, "E": .espresso, "G": .mint, "A": .amber, "M": .mocha])
+    }
+
+    /// The status item terminal bot for Codex sessions; its cursor blinks and antennae pulse while brewing.
+    static func menuBarCodex(frame: Int?) -> Sprite {
+        let cursor = frame.map { $0 % 2 == 0 ? "SSS" : "EEE" } ?? "SSS"
+        let tip = frame.map { $0 % 2 == 0 ? "S" : "A" } ?? "M"
+        return Sprite(rows: [
+            "..\(tip)....\(tip)..",
+            ".LLLLLLLL.",
+            "LEEEEEEEEL",
+            "LESEEEEEEL",
+            "LEESEEEEEL",
+            "LESEE\(cursor)EL",
+            "LEEEEEEEEL",
+            ".LLLLLLLL.",
+            "..MM..MM..",
+        ], palette: ["L": .latte, "E": .espresso, "S": .sky, "A": .amber, "M": .mocha])
     }
 
     private static let steamFrames: [[String]] = [

@@ -272,10 +272,16 @@ struct UsageSectionsView: View {
     }
 
     private var todaySummaryText: some View {
-        (Text("TODAY ").foregroundStyle(Color.mocha)
+        var text = Text("TODAY ").foregroundStyle(Color.mocha)
             + Text("CLAUDE \(Self.compact(model.totals.claudeTokens))").foregroundStyle(Color.crema)
             + Text(" · ").foregroundStyle(Color.mocha)
-            + Text("AGY \(Self.compact(model.totals.agyTokens))").foregroundStyle(Color.mint))
+            + Text("AGY \(Self.compact(model.totals.agyTokens))").foregroundStyle(Color.mint)
+        if model.totals.codexTokens > 0 {
+            text = text
+                + Text(" · ").foregroundStyle(Color.mocha)
+                + Text("CODEX \(Self.compact(model.totals.codexTokens))").foregroundStyle(Color.sky)
+        }
+        return text
             .font(Theme.readout(13))
             .lineLimit(1)
             .minimumScaleFactor(0.75)

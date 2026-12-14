@@ -33,6 +33,8 @@ struct DoppioApp: App {
             Image(nsImage: MenuBarLabel.image(
                 cupFrame: model.isBrewing(.claude) ? frame : nil,
                 robotFrame: model.isBrewing(.agy) ? frame : nil,
+                codexFrame: model.isBrewing(.codex) ? frame : nil,
+                showCodex: model.hasLive(.codex),
                 needsYou: model.needsYou
             ))
         }
@@ -44,12 +46,17 @@ struct DoppioApp: App {
 struct MenuBarLabel: View {
     let cupFrame: Int?
     let robotFrame: Int?
+    let codexFrame: Int?
+    let showCodex: Bool
     let needsYou: Bool
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 6) {
             PixelView(sprite: Sprites.menuBarCup(steamFrame: cupFrame), scale: 1.5)
             PixelView(sprite: Sprites.menuBarRobot(frame: robotFrame), scale: 1.5)
+            if showCodex {
+                PixelView(sprite: Sprites.menuBarCodex(frame: codexFrame), scale: 1.5)
+            }
             if needsYou { Rectangle().fill(Color.tomato).frame(width: 7, height: 7) }
         }
         .padding(.horizontal, 7)
@@ -59,12 +66,12 @@ struct MenuBarLabel: View {
 
     private static var cache: [String: NSImage] = [:]
 
-    /// Cached by frame: the cup and robot cycle through 12 frames, so rendering each once is enough.
+    /// Cached by frame: the status bar sprites cycle through 12 frames, so rendering each once is enough.
     @MainActor
-    static func image(cupFrame: Int?, robotFrame: Int?, needsYou: Bool) -> NSImage {
-        let key = "\(cupFrame ?? -1)/\(robotFrame ?? -1)/\(needsYou)"
+    static func image(cupFrame: Int?, robotFrame: Int?, codexFrame: Int?, showCodex: Bool, needsYou: Bool) -> NSImage {
+        let key = "\(cupFrame ?? -1)/\(robotFrame ?? -1)/\(codexFrame ?? -1)/\(showCodex)/\(needsYou)"
         if let cached = cache[key] { return cached }
-        let renderer = ImageRenderer(content: MenuBarLabel(cupFrame: cupFrame, robotFrame: robotFrame, needsYou: needsYou))
+        let renderer = ImageRenderer(content: MenuBarLabel(cupFrame: cupFrame, robotFrame: robotFrame, codexFrame: codexFrame, showCodex: showCodex, needsYou: needsYou))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = false
@@ -143,12 +150,20 @@ struct MenuRow: View {
     let session: Session
     let indented: Bool
 
+    private var rowLabel: String {
+        switch session.agent {
+        case .claude: session.agent.displayName
+        case .agy: "\(session.agent.displayName) \(session.rowTitle)"
+        case .codex: session.taskId != nil ? "\(session.agent.displayName) \(session.rowTitle)" : session.agent.displayName
+        }
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
                 Rectangle().fill(session.stateColor).frame(width: 8, height: 8).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(session.agent == .claude ? "Claude Code" : "agy \(session.rowTitle)").font(Theme.name(13)).foregroundStyle(Color.latte).lineLimit(1)
+                    Text(rowLabel).font(Theme.name(13)).foregroundStyle(Color.latte).lineLimit(1)
                     Text("\(session.model ?? "unknown model") · \(session.contextText)")
                         .font(Theme.readout(12)).foregroundStyle(session.contextColor).lineLimit(1)
                 }
