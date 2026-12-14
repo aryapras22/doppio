@@ -47,6 +47,7 @@ final class IslandModel: ObservableObject {
     }
     @Published private(set) var totals = IslandModel.loadTotals()
     @Published private(set) var agyUsage: [AgyQuotaBucket] = []
+    @Published private(set) var codexUsage: RateLimits?
     @Published private(set) var peek: PeekItem?
     @Published var expanded = false
     @Published var notch = CGSize(width: 200, height: 32)
@@ -69,10 +70,13 @@ final class IslandModel: ObservableObject {
     private var sweepTimer: Timer?
     private var agyUsageTimer: Timer?
     private var agyScanTimer: Timer?
+    private var codexScanTimer: Timer?
     private var agyUsageRefreshWork: DispatchWorkItem?
+    private var codexUsageRefreshWork: DispatchWorkItem?
     private var isFetchingAgyUsage = false
     private var isFetchingClaudeUsage = false
     private var isScanningAgy = false
+    private var isScanningCodexUsage = false
     private var peekClear: DispatchWorkItem?
     private var transcripts: [String: TranscriptState] = [:]
     private var transcriptTasks: [String: Task<Void, Never>] = [:]
@@ -99,13 +103,18 @@ final class IslandModel: ObservableObject {
             Task { @MainActor in
                 self?.refreshAgyUsage()
                 self?.refreshClaudeUsage()
+                self?.refreshCodexUsage()
             }
         }
         agyScanTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshIdleAgy() }
         }
+        codexScanTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshCodexUsage() }
+        }
         refreshAgyUsage()
         refreshClaudeUsage()
+        refreshCodexUsage()
         refreshIdleAgy()
     }
 
@@ -136,7 +145,8 @@ final class IslandModel: ObservableObject {
     private func usageLayout(open: Bool) -> UsageLayout {
         let claudeBars = (store.rateLimits?.fiveHour != nil ? 1 : 0) + (store.rateLimits?.sevenDay != nil ? 1 : 0)
         let agyBars = visibleAgyUsage.count
-        return UsageLayout.make(open: open, claudeBars: claudeBars, agyBars: agyBars)
+        let codexBars = (codexUsage?.fiveHour != nil ? 1 : 0) + (codexUsage?.sevenDay != nil ? 1 : 0)
+        return UsageLayout.make(open: open, claudeBars: claudeBars, agyBars: agyBars, codexBars: codexBars)
     }
 
     /// Top-level sessions in start order, each followed by its builders; a builder whose parent is gone is promoted to top level.
@@ -231,6 +241,9 @@ final class IslandModel: ObservableObject {
         if event.agent == .agy, event.name == "Result" {
             scheduleAgyUsageRefresh(after: 5)
         }
+        if event.agent == .codex, event.name == "Stop" || event.name == "SessionEnd" || event.name == "Result" {
+            scheduleCodexUsageRefresh(after: 2)
+        }
     }
 
     private static func isBrewing(root: String, in store: SessionStore) -> Bool {
@@ -246,6 +259,39 @@ final class IslandModel: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.refreshAgyUsage() }
         agyUsageRefreshWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func scheduleCodexUsageRefresh(after delay: TimeInterval) {
+        codexUsageRefreshWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.refreshCodexUsage() }
+        codexUsageRefreshWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func refreshCodexUsage() {
+        guard !isScanningCodexUsage else { return }
+        isScanningCodexUsage = true
+        let day = Self.today
+        Task { [weak self] in
+            let scan = await Task.detached(priority: .utility) {
+                CodexUsage.scan(day: day)
+            }.value
+            guard let self else { return }
+            self.isScanningCodexUsage = false
+            if let limits = scan.rateLimits, self.codexUsage != limits {
+                self.codexUsage = limits
+            }
+            if !scan.tokensBySession.isEmpty, day >= self.totals.day {
+                var updated = self.totals
+                for (sessionId, tokens) in scan.tokensBySession {
+                    updated.setCodex(sessionId: sessionId, tokens: tokens, day: day)
+                }
+                if updated != self.totals {
+                    self.totals = updated
+                    self.saveTotals()
+                }
+            }
+        }
     }
 
     private func refreshAgyUsage() {

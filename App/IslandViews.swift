@@ -189,6 +189,11 @@ struct UsageSectionsView: View {
         model.visibleAgyUsage
     }
 
+    private var codexWindows: [(label: String, window: RateLimitWindow)] {
+        [("5-HOUR", model.codexUsage?.fiveHour), ("WEEKLY", model.codexUsage?.sevenDay)]
+            .compactMap { label, window in window.map { (label, $0) } }
+    }
+
     private var dropdownTransition: AnyTransition {
         reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top))
     }
@@ -231,13 +236,25 @@ struct UsageSectionsView: View {
                 )
             }
             if !agyBuckets.isEmpty {
-                agyHeader
+                sectionHeader("GEMINI USAGE")
                 ForEach(agyBuckets) { bucket in
                     UsageRow(
                         label: AgyUsage.label(bucket),
                         percentage: bucket.usedPercentage,
                         resetsAt: bucket.resetsAt,
                         fill: .mint,
+                        inlineReset: inlineReset
+                    )
+                }
+            }
+            if !codexWindows.isEmpty {
+                sectionHeader("CODEX USAGE")
+                ForEach(codexWindows, id: \.label) { item in
+                    UsageRow(
+                        label: item.label,
+                        percentage: item.window.usedPercentage,
+                        resetsAt: item.window.resetsAt,
+                        fill: .sky,
                         inlineReset: inlineReset
                     )
                 }
@@ -288,25 +305,24 @@ struct UsageSectionsView: View {
     }
 
     private var closedSummaryText: some View {
-        let claude = model.store.rateLimits?.fiveHour?.usedPercentage
-        let gemini = model.agyUsage.first { $0.id == "gemini-5h" }?.usedPercentage
+        let parts: [Text] = [
+            model.store.rateLimits?.fiveHour.map { Self.summaryPart(label: "CLAUDE", percentage: $0.usedPercentage, color: .crema) },
+            model.agyUsage.first { $0.id == "gemini-5h" }.map { Self.summaryPart(label: "GEMINI", percentage: $0.usedPercentage, color: .mint) },
+            model.codexUsage?.fiveHour.map { Self.summaryPart(label: "CODEX", percentage: $0.usedPercentage, color: .sky) },
+        ].compactMap { $0 }
 
-        return Group {
-            if let claude, let gemini {
-                Self.summaryPart(label: "CLAUDE", percentage: claude, color: .crema)
-                    + Text(" · ").foregroundStyle(Color.mocha)
-                    + Self.summaryPart(label: "GEMINI", percentage: gemini, color: .mint)
-            } else if let claude {
-                Self.summaryPart(label: "CLAUDE", percentage: claude, color: .crema)
-            } else if let gemini {
-                Self.summaryPart(label: "GEMINI", percentage: gemini, color: .mint)
-            } else {
-                Text("no data").foregroundStyle(Color.mocha)
+        let combined: Text = if let first = parts.first {
+            parts.dropFirst().reduce(first) { acc, part in
+                acc + Text(" · ").foregroundStyle(Color.mocha) + part
             }
+        } else {
+            Text("no data").foregroundStyle(Color.mocha)
         }
-        .font(Theme.readout(13))
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+
+        return combined
+            .font(Theme.readout(13))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
     }
 
     private static func summaryPart(label: String, percentage: Double, color: Color) -> Text {
@@ -315,9 +331,9 @@ struct UsageSectionsView: View {
             + Text("\(Int(percentage.rounded()))%").foregroundStyle(pctColor)
     }
 
-    private var agyHeader: some View {
+    private func sectionHeader(_ title: String) -> some View {
         HStack {
-            Text("GEMINI USAGE")
+            Text(title)
                 .font(Theme.readout(13))
                 .foregroundStyle(Color.mocha)
             Spacer(minLength: 0)
