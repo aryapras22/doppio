@@ -95,36 +95,37 @@ public struct SessionStore: Equatable, Sendable {
         s.terminalApp = event.terminalApp ?? s.terminalApp
         s.itermSessionId = event.itermSessionId ?? s.itermSessionId
         s.tmuxPane = event.tmuxPane ?? s.tmuxPane
-        if event.agent == .agy, s.parentId == nil, let parent = event.parentSessionId, !parent.isEmpty { s.parentId = parent }
+        if (event.agent == .agy || event.agent == .codex), s.parentId == nil, let parent = event.parentSessionId, !parent.isEmpty { s.parentId = parent }
         if event.agent == .agy, s.model == nil, let m = event.payload["modelName"]?.string, !m.isEmpty { s.model = m }
+        if event.agent == .codex, s.model == nil, let m = event.payload["model"]?.string, !m.isEmpty { s.model = m }
 
         switch (event.agent, event.name) {
         case (_, "StatusLine"):
             applyStatusLine(event.payload, to: &s)
-        case (.agy, "link"):
+        case (.agy, "link"), (.codex, "link"):
             applyLink(event.payload, to: &s)
-        case (.agy, "StepUpdate"):
+        case (.agy, "StepUpdate"), (.codex, "StepUpdate"):
             applyStep(event.payload, to: &s)
-        case (.agy, "Result"):
+        case (.agy, "Result"), (.codex, "Result"):
             applyResult(event.payload, at: event.ts, to: &s)
-        case (.claude, "SessionStart"), (.agy, "SessionStart"), (.claude, "Stop"):
+        case (_, "SessionStart"), (.claude, "Stop"):
             setState(.idle, on: &s)
-        case (.claude, "UserPromptSubmit"):
+        case (.claude, "UserPromptSubmit"), (.codex, "UserPromptSubmit"):
             setState(.working, on: &s)
         case (.agy, "PreInvocation"):
             setState(.working, on: &s)
-        case (.claude, "PostToolUse"):
+        case (.claude, "PostToolUse"), (.codex, "PostToolUse"):
             setState(.working, on: &s)
         case (.agy, "PostToolUse"):
             setState(.working, on: &s)
             s.currentTool = event.payload["toolCall"]?["name"]?.string
-        case (.claude, "PreToolUse"):
+        case (.claude, "PreToolUse"), (.codex, "PreToolUse"):
             setState(.runningTool, on: &s)
             s.currentTool = event.payload["tool_name"]?.string
-        case (.claude, "PermissionRequest"):
+        case (.claude, "PermissionRequest"), (.codex, "PermissionRequest"):
             setState(.needsYou, on: &s)
             s.detail = approvalDetail(event.payload)
-        case (.claude, "Notification"):
+        case (.claude, "Notification"), (.codex, "Notification"):
             setState(.needsYou, on: &s)
             s.detail = event.payload["message"]?.string
         case (.claude, "StopFailure"):
@@ -132,6 +133,13 @@ public struct SessionStore: Equatable, Sendable {
         case (.claude, "SessionEnd"):
             setState(.ended, on: &s)
             s.endedAt = event.ts
+        case (.codex, "Stop"):
+            if !s.cupReady { setState(.idle, on: &s) }
+        case (.codex, "SessionEnd"):
+            if s.taskId == nil && s.finishedAt == nil {
+                setState(.ended, on: &s)
+                s.endedAt = event.ts
+            }
         case (.agy, "Stop"):
             // agy sends "error":"" on a normal stop, so only a non-empty string is a failure.
             if event.payload["error"]?.string?.isEmpty == false {
@@ -250,6 +258,7 @@ public struct SessionStore: Equatable, Sendable {
         s.state = succeeded ? .idle : .failed
         s.currentTool = nil
         s.cupReady = succeeded
+        s.endedAt = nil
         s.finishedAt = ts
     }
 
