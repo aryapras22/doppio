@@ -20,6 +20,8 @@ Claude's usage runs out first, so Gemini does the volume and Claude spends token
     Hydrogen (gemini-4-hydrogen-high)
       → builds routine packets: one module, narrow scope, clear test
       → doc drafts and quick lookups
+    Codex (codex or codex/<model>, optional)
+      → builds packets via cc-agy in the packet's worktree when chosen on purpose or as quota fallback
 
 Claude still writes it directly when the whole task is under ~20 lines in one file, or touches auth, secrets, permissions or crypto.
 
@@ -112,12 +114,14 @@ Plan mode cannot edit files. Always name an output cap, since Claude pays to rea
 | `claude-sonnet-5-5-*` | low, medium, high | Overflow builds on agy's Claude and GPT pool |
 | `claude-opus-5-5-*` | low, medium, high | Overflow thinking on the same pool |
 | `gpt-oss-120b-medium` | medium | Last resort, mechanical packets only |
+| `codex` | none | Codex CLI default model, optional builder or first fallback after agy pools |
+| `codex/<model>`, `*-codex` | none | Specific Codex model via `codex exec --json`, without drawing on agy quota pools |
 
-Orchestrator slugs take no effort suffix; agy rejects one, and `cc-agy` leaves it off whatever the packet's `effort` says. The executor is Hydrogen unless agy's settings change it. Neon's context is 512K in Antigravity; Carbon's is unconfirmed.
+Orchestrator slugs take no effort suffix; agy rejects one, and `cc-agy` leaves it off whatever the packet's `effort` says. Codex slugs (`codex`, `codex/<model>`, `*-codex`) also take no effort suffix and run through `codex exec --json` without drawing on agy quota pools. The executor is Hydrogen unless agy's settings change it. Neon's context is 512K in Antigravity; Carbon's is unconfirmed.
 
 ## Quota
 
-Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to Argon, then `claude-opus-5-5-high`. Building falls back to the Argon Orchestrator, then 3.8 Flash, then `claude-sonnet-5-5-high`, then GPT-OSS. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan. When every fallback is out too, follow Claude-only mode in the Roles section of CLAUDE.md: ask the user, and they turn it on with `touch ~/.claude/solo`.
+Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to Argon, then `claude-opus-5-5-high`. Building falls back to the Argon Orchestrator, then 3.8 Flash, then `claude-sonnet-5-5-high`, then GPT-OSS. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan. When agy's Gemini, Argon, Flash, and Claude/GPT pools are out, fall back to Codex (`codex` or `codex/<model>`) first. When Codex is out or unavailable too, follow Claude-only mode in the Roles section of CLAUDE.md: ask the user, and they turn it on with `touch ~/.claude/solo`.
 
 ## Packet
 
@@ -136,7 +140,7 @@ scope: [src/cart/**, src/api/cart.ts]
 <rules, interfaces to keep>
 ```
 
-Copy this block to `.plans/FORMAT.md` before the plan step, together with the Orchestrator build cases, replacing any older copy. `cc-agy` joins model and effort into the slug `agy models` lists (`gemini-4-hydrogen-high`), except for Orchestrator models. The working tree must be clean before `start`; packets under `.plans/` are ignored for that check.
+Copy this block to `.plans/FORMAT.md` before the plan step, together with the Orchestrator build cases, replacing any older copy. `cc-agy` joins model and effort into the slug `agy models` lists (`gemini-4-hydrogen-high`), except for Orchestrator and Codex models. A packet can set `model: codex` or `model: codex/<model>` either on purpose or as quota fallback. The working tree must be clean before `start`; packets under `.plans/` are ignored for that check.
 
 ## Rollover
 
