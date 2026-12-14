@@ -43,7 +43,7 @@ public struct RunRecord: Codable, Equatable, Sendable {
     }
 
     public var effectiveAgent: Agent {
-        .agy
+        agent ?? Packet.backend(for: model)
     }
 
     public var linkEvent: BridgeEvent? {
@@ -59,7 +59,7 @@ public struct RunRecord: Codable, Equatable, Sendable {
         if let title { payload["title"] = .string(title) }
         if let parent { payload["parent"] = .string(parent) }
         if let agyPid { payload["pid"] = .number(Double(agyPid)) }
-        return BridgeEvent(agent: .agy, name: "link", ts: Date().timeIntervalSince1970, payload: .object(payload))
+        return BridgeEvent(agent: effectiveAgent, name: "link", ts: Date().timeIntervalSince1970, payload: .object(payload))
     }
 }
 

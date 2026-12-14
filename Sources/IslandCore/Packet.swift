@@ -21,14 +21,26 @@ public struct Packet: Equatable, Sendable {
     public var modelSlug: String { Self.slug(model: model, effort: effort) }
 
     public static func backend(for model: String) -> Agent {
-        .agy
+        let lower = model.lowercased()
+        if lower == "codex" || lower.hasPrefix("codex/") || lower.contains("-codex") {
+            return .codex
+        }
+        return .agy
     }
 
     public static func codexModel(for model: String) -> String? {
-        nil
+        let lower = model.lowercased()
+        if lower == "codex" { return nil }
+        if lower.hasPrefix("codex/") {
+            let suffix = String(model.dropFirst("codex/".count))
+            return suffix.isEmpty ? nil : suffix
+        }
+        if lower.contains("-codex") { return model }
+        return nil
     }
 
     public static func slug(model: String, effort: String) -> String {
+        if backend(for: model) == .codex { return model }
         if model.contains("orchestrator") { return model }
         let efforts = ["low", "medium", "high", "xhigh", "max"]
         if efforts.contains(where: { model.hasSuffix("-\($0)") }) { return model }
