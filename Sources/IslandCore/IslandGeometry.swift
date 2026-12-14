@@ -20,7 +20,7 @@ public struct UsageLayout: Equatable, Sendable {
         self.bars = bars
     }
 
-    public static func make(open: Bool, claudeBars: Int, agyBars: Int) -> UsageLayout {
+    public static func make(open: Bool, claudeBars: Int, agyBars: Int, codexBars: Int = 0) -> UsageLayout {
         guard open else { return UsageLayout(sections: 1, bars: 0) }
         return UsageLayout(sections: 1 + (agyBars > 0 ? 1 : 0), bars: claudeBars + agyBars)
     }
