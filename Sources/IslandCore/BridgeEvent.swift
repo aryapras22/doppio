@@ -39,15 +39,17 @@ public struct BridgeEvent: Codable, Equatable, Sendable {
             if let id = payload["conversation_id"]?.string, !id.isEmpty { return id }
             return pid.map { "agy-pid-\($0)" }
         case .codex:
+            for key in ["session_id", "thread_id", "conversationId", "conversation_id"] {
+                if let id = payload[key]?.string, !id.isEmpty { return id }
+            }
             return nil
         }
     }
 
     public var cwd: String? {
         switch agent {
-        case .claude: payload["cwd"]?.string
+        case .claude, .codex: payload["cwd"]?.string
         case .agy: payload["workspacePaths"]?.first?.string ?? payload["cwd"]?.string
-        case .codex: nil
         }
     }
 }

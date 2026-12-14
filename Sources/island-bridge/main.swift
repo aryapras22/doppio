@@ -28,14 +28,19 @@ func agentPid(named names: [String]) -> Int32? {
 }
 
 let env = ProcessInfo.processInfo.environment
-let parentSessionId = agent == .agy
+let parentSessionId = (agent == .agy || agent == .codex)
     ? [env["AGENT_ISLAND_PARENT"], env["CLAUDE_CODE_SESSION_ID"]].compactMap { $0 }.first { !$0.isEmpty }
     : nil
+let pid: Int32? = switch agent {
+case .claude: env["CLAUDE_PID"].flatMap { Int32($0) } ?? agentPid(named: ["claude"])
+case .agy: agentPid(named: ["agy"])
+case .codex: agentPid(named: ["codex"])
+}
 let event = BridgeEvent(
     agent: agent,
     name: args[2],
     ts: Date().timeIntervalSince1970,
-    pid: (agent == .claude ? env["CLAUDE_PID"].flatMap { Int32($0) } : nil) ?? agentPid(named: agent == .claude ? ["claude"] : ["agy"]),
+    pid: pid,
     terminalApp: env["TERM_PROGRAM"],
     itermSessionId: env["ITERM_SESSION_ID"],
     tmuxPane: env["TMUX_PANE"],
