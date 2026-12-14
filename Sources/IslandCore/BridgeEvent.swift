@@ -3,6 +3,7 @@ import Foundation
 public enum Agent: String, Codable, Sendable {
     case claude
     case agy
+    case codex
 }
 
 public struct BridgeEvent: Codable, Equatable, Sendable {
@@ -37,6 +38,8 @@ public struct BridgeEvent: Codable, Equatable, Sendable {
             if let id = payload["conversationId"]?.string, !id.isEmpty { return id }
             if let id = payload["conversation_id"]?.string, !id.isEmpty { return id }
             return pid.map { "agy-pid-\($0)" }
+        case .codex:
+            return nil
         }
     }
 
@@ -44,6 +47,7 @@ public struct BridgeEvent: Codable, Equatable, Sendable {
         switch agent {
         case .claude: payload["cwd"]?.string
         case .agy: payload["workspacePaths"]?.first?.string ?? payload["cwd"]?.string
+        case .codex: nil
         }
     }
 }

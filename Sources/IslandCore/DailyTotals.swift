@@ -14,6 +14,10 @@ public struct DailyTotals: Codable, Equatable, Sendable {
         agyTokensBySession.values.reduce(0, +)
     }
 
+    public var codexTokens: Int {
+        0
+    }
+
     public init(day: String) { self.day = day }
 
     public mutating func setClaude(sessionId: String, tokens: Int, day today: String) {
@@ -26,4 +30,6 @@ public struct DailyTotals: Codable, Equatable, Sendable {
         if today != day { self = DailyTotals(day: today) }
         agyTokensBySession[sessionId] = max(agyTokensBySession[sessionId] ?? 0, tokens)
     }
+
+    public mutating func setCodex(sessionId: String, tokens: Int, day today: String) {}
 }
