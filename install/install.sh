@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the tools and wires them into Claude Code and agy. Backs up each config it edits to <file>.bak-agent-island.
+# Builds the tools and wires them into Claude Code, agy, and Codex. Backs up each config it edits to <file>.bak-agent-island.
 # Usage: install/install.sh [--strict]   (--strict adds the orchestrator edit-blocking hook)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,6 +27,13 @@ merge_hooks() { # file, jq path to the events object, new events json
 }
 
 merge_hooks "$CLAUDE/settings.json" '.hooks' "$(jq .hooks install/claude-hooks.json)"
+if command -v codex >/dev/null 2>&1; then
+  CODEX=$HOME/.codex
+  mkdir -p "$CODEX"
+  merge_hooks "$CODEX/hooks.json" '.hooks' "$(jq .hooks install/codex-hooks.json)"
+else
+  echo "codex not found; skipping codex hooks"
+fi
 # agy hooks.json maps hook names to event handlers, so ours is added under its own name.
 [ -f "$AGY/hooks.json" ] || echo '{}' > "$AGY/hooks.json"
 if [ "$(jq 'has("agent-island")' "$AGY/hooks.json")" = false ]; then
