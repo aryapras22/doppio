@@ -27,17 +27,23 @@ public struct RunRecord: Codable, Equatable, Sendable {
     public var inputTokens: Int
     public var outputTokens: Int
     public var reported: Bool
+    public var agent: Agent?
 
     public init(task: String, title: String?, parent: String?, conversationId: String?, model: String, effort: String,
                 repo: String, worktree: String, branch: String, base: String, acceptance: String, agyPid: Int32?,
                 runnerPid: Int32?, status: Status, rounds: Int, startedAt: Double, finishedAt: Double?,
-                contextPercent: Double?, checkpoints: Int, inputTokens: Int, outputTokens: Int, reported: Bool) {
+                contextPercent: Double?, checkpoints: Int, inputTokens: Int, outputTokens: Int, reported: Bool,
+                agent: Agent? = nil) {
         self.task = task; self.title = title; self.parent = parent; self.conversationId = conversationId
         self.model = model; self.effort = effort; self.repo = repo; self.worktree = worktree; self.branch = branch
         self.base = base; self.acceptance = acceptance; self.agyPid = agyPid; self.runnerPid = runnerPid
         self.status = status; self.rounds = rounds; self.startedAt = startedAt; self.finishedAt = finishedAt
         self.contextPercent = contextPercent; self.checkpoints = checkpoints; self.inputTokens = inputTokens
-        self.outputTokens = outputTokens; self.reported = reported
+        self.outputTokens = outputTokens; self.reported = reported; self.agent = agent
+    }
+
+    public var effectiveAgent: Agent {
+        .agy
     }
 
     public var linkEvent: BridgeEvent? {

@@ -20,6 +20,14 @@ public struct Packet: Equatable, Sendable {
     /// `agy models` lists slugs with the effort baked in (gemini-4-hydrogen-high), so the packet's model and effort are joined here.
     public var modelSlug: String { Self.slug(model: model, effort: effort) }
 
+    public static func backend(for model: String) -> Agent {
+        .agy
+    }
+
+    public static func codexModel(for model: String) -> String? {
+        nil
+    }
+
     public static func slug(model: String, effort: String) -> String {
         if model.contains("orchestrator") { return model }
         let efforts = ["low", "medium", "high", "xhigh", "max"]
