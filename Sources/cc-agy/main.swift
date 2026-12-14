@@ -130,6 +130,17 @@ func start(packetPath: String, handoffPath: String?) throws {
         base = previous.base
     } else {
         try git(["worktree", "add", "-b", branch, worktree], cwd: repo)
+        // A fresh worktree has no node_modules, so builders lost their first minutes working out why the build failed.
+        let modules = (repo as NSString).appendingPathComponent("node_modules")
+        if FileManager.default.fileExists(atPath: modules) {
+            try FileManager.default.createSymbolicLink(atPath: (worktree as NSString).appendingPathComponent("node_modules"), withDestinationPath: modules)
+            // A `node_modules/` ignore rule matches directories only, so the symlink would otherwise show up as a file to commit.
+            let exclude = try git(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], cwd: worktree)
+            let rules = (try? String(contentsOfFile: exclude, encoding: .utf8)) ?? ""
+            if !rules.split(separator: "\n").contains("/node_modules") {
+                try (rules + (rules.isEmpty || rules.hasSuffix("\n") ? "" : "\n") + "/node_modules\n").write(toFile: exclude, atomically: true, encoding: .utf8)
+            }
+        }
     }
 
     var prompt = packet.text + "\n\nWorktree: \(worktree)\nAcceptance command: \(packet.acceptance)\n"
