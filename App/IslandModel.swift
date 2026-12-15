@@ -60,6 +60,9 @@ final class IslandModel: ObservableObject {
     @Published var pinned = UserDefaults.standard.object(forKey: "islandPinned") as? Bool ?? false {
         didSet { UserDefaults.standard.set(pinned, forKey: "islandPinned") }
     }
+    @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") }
+    }
 
     private struct TranscriptState: Sendable {
         var tally = TranscriptTally()
@@ -231,7 +234,7 @@ final class IslandModel: ObservableObject {
         // An idle_prompt Notification lands on an already idle session, which already chimed when it stopped.
         let askedForInput = after.state == .needsYou && before?.state != .needsYou && before?.state != .idle
         let finishedEverything = Self.isBrewing(root: root, in: previous) && Self.awaitsPrompt(root: root, in: store)
-        if askedForInput || finishedEverything {
+        if playSounds, askedForInput || finishedEverything {
             NSSound(named: "Brewed")?.play()
         }
         recordTotals(after)
