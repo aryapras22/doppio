@@ -115,6 +115,7 @@ struct MenuView: View {
             ToggleLine(title: "Show island on notch", isOn: Binding(get: { model.showIsland }, set: { model.showIsland = $0 }))
             ToggleLine(title: "Pin island open", isOn: Binding(get: { model.pinned }, set: { model.pinned = $0 }))
             ToggleLine(title: "Launch at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
+            ToggleLine(title: "Play sounds", isOn: Binding(get: { model.playSounds }, set: { model.playSounds = $0 }))
             HStack {
                 Button("Quit Doppio") { NSApplication.shared.terminate(nil) }.buttonStyle(.plain)
                 Spacer()
