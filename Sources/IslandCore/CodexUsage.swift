@@ -23,6 +23,11 @@ public struct CodexSessionSnapshot: Equatable, Sendable {
     }
 }
 
+public enum CodexApprovalsReviewer: String, Codable, Equatable, Sendable {
+    case user = "user"
+    case autoReview = "auto_review"
+}
+
 public enum CodexUsage {
     public static var defaultSessionsRoot: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/sessions", isDirectory: true)
@@ -30,6 +35,14 @@ public enum CodexUsage {
 
     private static let isoWithFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let isoWithoutFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+
+    public static func approvalsReviewer(_ data: Data) -> CodexApprovalsReviewer {
+        .user
+    }
+
+    public static func approvalsReviewer(contentsOf url: URL) -> CodexApprovalsReviewer {
+        .user
+    }
 
     public static func parse(
         _ data: Data,
