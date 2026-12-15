@@ -122,9 +122,17 @@ public struct SessionStore: Equatable, Sendable {
         case (.claude, "PreToolUse"), (.codex, "PreToolUse"):
             setState(.runningTool, on: &s)
             s.currentTool = event.payload["tool_name"]?.string
-        case (.claude, "PermissionRequest"), (.codex, "PermissionRequest"):
+        case (.claude, "PermissionRequest"):
             setState(.needsYou, on: &s)
             s.detail = approvalDetail(event.payload)
+        case (.codex, "PermissionRequest"):
+            if event.approvalsReviewer == .autoReview {
+                setState(.runningTool, on: &s)
+                s.currentTool = event.payload["tool_name"]?.string ?? s.currentTool
+            } else {
+                setState(.needsYou, on: &s)
+                s.detail = approvalDetail(event.payload)
+            }
         case (.claude, "Notification"), (.codex, "Notification"):
             setState(.needsYou, on: &s)
             s.detail = event.payload["message"]?.string

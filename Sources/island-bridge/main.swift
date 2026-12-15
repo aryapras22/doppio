@@ -36,6 +36,12 @@ case .claude: env["CLAUDE_PID"].flatMap { Int32($0) } ?? agentPid(named: ["claud
 case .agy: agentPid(named: ["agy"])
 case .codex: agentPid(named: ["codex"])
 }
+let approvalsReviewer: CodexApprovalsReviewer? = if agent == .codex, args[2] == "PermissionRequest",
+    let path = payload["transcript_path"]?.string, !path.isEmpty {
+    CodexUsage.approvalsReviewer(contentsOf: URL(fileURLWithPath: path))
+} else {
+    nil
+}
 let event = BridgeEvent(
     agent: agent,
     name: args[2],
@@ -45,6 +51,7 @@ let event = BridgeEvent(
     itermSessionId: env["ITERM_SESSION_ID"],
     tmuxPane: env["TMUX_PANE"],
     parentSessionId: parentSessionId,
+    approvalsReviewer: approvalsReviewer,
     payload: payload
 )
 

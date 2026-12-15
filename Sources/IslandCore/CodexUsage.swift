@@ -35,13 +35,35 @@ public enum CodexUsage {
 
     private static let isoWithFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let isoWithoutFractional = Date.ISO8601FormatStyle(includingFractionalSeconds: false)
+    private static let threadSettingsAppliedBytes = Data("thread_settings_applied".utf8)
 
     public static func approvalsReviewer(_ data: Data) -> CodexApprovalsReviewer {
-        .user
+        let decoder = JSONDecoder()
+        var reviewer: CodexApprovalsReviewer = .user
+
+        for slice in data.split(separator: 0x0A, omittingEmptySubsequences: true) {
+            guard slice.range(of: threadSettingsAppliedBytes) != nil else { continue }
+            let lineData = Data(slice)
+            guard let line = try? decoder.decode(ThreadSettingsLine.self, from: lineData),
+                  line.type == "event_msg",
+                  line.payload?.type == "thread_settings_applied",
+                  let raw = line.payload?.thread_settings?.approvals_reviewer,
+                  let parsed = CodexApprovalsReviewer(rawValue: raw) else {
+                continue
+            }
+            reviewer = parsed
+        }
+        return reviewer
     }
 
     public static func approvalsReviewer(contentsOf url: URL) -> CodexApprovalsReviewer {
-        .user
+        guard url.isFileURL,
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
+              values.isRegularFile == true,
+              let data = try? Data(contentsOf: url) else {
+            return .user
+        }
+        return approvalsReviewer(data)
     }
 
     public static func parse(
@@ -359,5 +381,19 @@ public enum CodexUsage {
         let used_percent: Double?
         let window_minutes: Int?
         let resets_at: Double?
+    }
+
+    private struct ThreadSettingsLine: Decodable {
+        let type: String?
+        let payload: Payload?
+
+        struct Payload: Decodable {
+            let type: String?
+            let thread_settings: ThreadSettings?
+        }
+
+        struct ThreadSettings: Decodable {
+            let approvals_reviewer: String?
+        }
     }
 }
