@@ -14,6 +14,17 @@ final class SessionStoreTests: XCTestCase {
         return BridgeEvent(agent: .agy, name: name, ts: ts, payload: .object(p))
     }
 
+    private func codex(
+        _ name: String,
+        _ extra: [String: JSONValue] = [:],
+        ts: Double = 100,
+        approvalsReviewer: CodexApprovalsReviewer? = nil
+    ) -> BridgeEvent {
+        var p: [String: JSONValue] = ["session_id": .string("cx1"), "cwd": .string("/work/doppio")]
+        p.merge(extra) { $1 }
+        return BridgeEvent(agent: .codex, name: name, ts: ts, approvalsReviewer: approvalsReviewer, payload: .object(p))
+    }
+
     private func agyStatusLine(_ extra: [String: JSONValue] = [:], ts: Double = 100, pid: Int32? = nil) -> BridgeEvent {
         var p: [String: JSONValue] = [
             "conversation_id": .string(""),
@@ -201,6 +212,88 @@ final class SessionStoreTests: XCTestCase {
 
         let reencoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(decoded))
         XCTAssertNil(reencoded["parentSessionId"])
+    }
+
+    func testCodexPermissionRequestAutoReviewRunsToolAndClearsDetail() {
+        var store = SessionStore()
+        store.apply(codex("Notification", ["message": .string("waiting")], ts: 100))
+        XCTAssertEqual(store.sessions["cx1"]?.state, .needsYou)
+        XCTAssertEqual(store.sessions["cx1"]?.detail, "waiting")
+
+        store.apply(codex(
+            "PermissionRequest",
+            ["tool_name": .string("Bash"), "tool_input": .object(["command": .string("git status")])],
+            ts: 110,
+            approvalsReviewer: .autoReview
+        ))
+        XCTAssertEqual(store.sessions["cx1"]?.state, .runningTool)
+        XCTAssertEqual(store.sessions["cx1"]?.currentTool, "Bash")
+        XCTAssertNil(store.sessions["cx1"]?.detail)
+
+        store.apply(codex("PermissionRequest", [:], ts: 120, approvalsReviewer: .autoReview))
+        XCTAssertEqual(store.sessions["cx1"]?.state, .runningTool)
+        XCTAssertEqual(store.sessions["cx1"]?.currentTool, "Bash")
+        XCTAssertNil(store.sessions["cx1"]?.detail)
+    }
+
+    func testCodexPermissionRequestUserAndNilNeedApproval() {
+        var store = SessionStore()
+        store.apply(codex(
+            "PermissionRequest",
+            ["tool_name": .string("Bash"), "tool_input": .object(["command": .string("rm -rf build")])],
+            ts: 100,
+            approvalsReviewer: .user
+        ))
+        XCTAssertEqual(store.sessions["cx1"]?.state, .needsYou)
+        XCTAssertNil(store.sessions["cx1"]?.currentTool)
+        XCTAssertEqual(store.sessions["cx1"]?.detail, "Bash wants approval: rm -rf build")
+
+        store.apply(codex("PreToolUse", ["tool_name": .string("Edit")], ts: 110))
+        store.apply(codex(
+            "PermissionRequest",
+            ["tool_name": .string("Edit"), "tool_input": .object(["file_path": .string("/work/doppio/Package.swift")])],
+            ts: 120,
+            approvalsReviewer: nil
+        ))
+        XCTAssertEqual(store.sessions["cx1"]?.state, .needsYou)
+        XCTAssertNil(store.sessions["cx1"]?.currentTool)
+        XCTAssertEqual(store.sessions["cx1"]?.detail, "Edit wants approval: /work/doppio/Package.swift")
+    }
+
+    func testClaudePermissionRequestStaysNeedsYouEvenWithAutoReview() {
+        var store = SessionStore()
+        store.apply(claude("PreToolUse", ["tool_name": .string("Bash")], ts: 100))
+        store.apply(BridgeEvent(
+            agent: .claude,
+            name: "PermissionRequest",
+            ts: 110,
+            approvalsReviewer: .autoReview,
+            payload: .object([
+                "session_id": .string("c1"),
+                "cwd": .string("/work/web-store"),
+                "tool_name": .string("Bash"),
+                "tool_input": .object(["command": .string("ls")]),
+            ])
+        ))
+        XCTAssertEqual(store.sessions["c1"]?.state, .needsYou)
+        XCTAssertNil(store.sessions["c1"]?.currentTool)
+        XCTAssertEqual(store.sessions["c1"]?.detail, "Bash wants approval: ls")
+    }
+
+    func testBridgeEventDecodesWithoutApprovalsReviewer() throws {
+        let json = #"{"agent":"codex","name":"PermissionRequest","ts":100,"payload":{"session_id":"cx1","cwd":"/work/doppio","tool_name":"Bash"}}"#
+        let decoded = try JSONDecoder().decode(BridgeEvent.self, from: Data(json.utf8))
+        XCTAssertNil(decoded.approvalsReviewer)
+        XCTAssertEqual(decoded, codex("PermissionRequest", ["tool_name": .string("Bash")]))
+
+        let reencoded = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(decoded))
+        XCTAssertNil(reencoded["approvalsReviewer"])
+
+        let autoJSON = #"{"agent":"codex","name":"PermissionRequest","ts":100,"approvalsReviewer":"auto_review","payload":{"session_id":"cx1","cwd":"/work/doppio"}}"#
+        let autoDecoded = try JSONDecoder().decode(BridgeEvent.self, from: Data(autoJSON.utf8))
+        XCTAssertEqual(autoDecoded.approvalsReviewer, .autoReview)
+        let roundTripped = try JSONDecoder().decode(BridgeEvent.self, from: JSONEncoder().encode(autoDecoded))
+        XCTAssertEqual(roundTripped, autoDecoded)
     }
 }
 

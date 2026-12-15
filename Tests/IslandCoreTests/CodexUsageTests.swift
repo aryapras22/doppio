@@ -47,6 +47,10 @@ final class CodexUsageTests: XCTestCase {
         return url
     }
 
+    private func threadSettingsLine(timestamp: String, approvalsReviewer: String) -> String {
+        #"{"timestamp":"\#(timestamp)","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":"\#(approvalsReviewer)"}}}"#
+    }
+
     private func tokenCountLine(
         timestamp: String,
         input: Int,
@@ -468,5 +472,82 @@ final class CodexUsageTests: XCTestCase {
             IslandGeometry.shapeSize(mode: .expanded, notch: CGSize(width: 185, height: 32), rowCount: 2, usage: layout).height,
             348
         )
+    }
+
+    func testApprovalsReviewerLastValidSettingWins() throws {
+        XCTAssertEqual(CodexApprovalsReviewer.user.rawValue, "user")
+        XCTAssertEqual(CodexApprovalsReviewer.autoReview.rawValue, "auto_review")
+
+        let userToAuto = [
+            threadSettingsLine(timestamp: "2026-12-14T10:00:00Z", approvalsReviewer: "user"),
+            threadSettingsLine(timestamp: "2026-12-14T10:05:00Z", approvalsReviewer: "auto_review"),
+        ]
+        XCTAssertEqual(
+            CodexUsage.approvalsReviewer(Data((userToAuto.joined(separator: "\n") + "\n").utf8)),
+            .autoReview
+        )
+
+        let autoToUser = [
+            threadSettingsLine(timestamp: "2026-12-14T10:00:00Z", approvalsReviewer: "auto_review"),
+            threadSettingsLine(timestamp: "2026-12-14T10:05:00Z", approvalsReviewer: "user"),
+        ]
+        XCTAssertEqual(
+            CodexUsage.approvalsReviewer(Data((autoToUser.joined(separator: "\n") + "\n").utf8)),
+            .user
+        )
+
+        let withExtraSettings = #"{"timestamp":"2026-12-14T10:06:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approval_policy":"on-request","approvals_reviewer":"auto_review","sandbox_policy":"workspace-write"}}}"#
+        XCTAssertEqual(CodexUsage.approvalsReviewer(Data(withExtraSettings.utf8)), .autoReview)
+
+        let dir = try makeTempDir()
+        let autoFile = try writeFile(root: dir, relativePath: "auto.jsonl", lines: userToAuto)
+        XCTAssertEqual(CodexUsage.approvalsReviewer(contentsOf: autoFile), .autoReview)
+
+        let userFile = try writeFile(root: dir, relativePath: "user.jsonl", lines: autoToUser)
+        XCTAssertEqual(CodexUsage.approvalsReviewer(contentsOf: userFile), .user)
+    }
+
+    func testApprovalsReviewerDefaultsToUserWhenMissingOrUnreadable() throws {
+        XCTAssertEqual(CodexUsage.approvalsReviewer(Data()), .user)
+
+        let unrelatedOnly = [
+            #"{"timestamp":"2026-12-14T10:00:00Z","type":"session_meta","payload":{"id":"sess-1"}}"#,
+            tokenCountLine(timestamp: "2026-12-14T10:05:00Z", input: 500, cached: 100, output: 50),
+        ]
+        XCTAssertEqual(
+            CodexUsage.approvalsReviewer(Data((unrelatedOnly.joined(separator: "\n") + "\n").utf8)),
+            .user
+        )
+
+        let unrecognizedOnly = #"{"timestamp":"2026-12-14T10:00:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":"guardian"}}}"# + "\n"
+        XCTAssertEqual(CodexUsage.approvalsReviewer(Data(unrecognizedOnly.utf8)), .user)
+
+        let dir = try makeTempDir()
+        XCTAssertEqual(CodexUsage.approvalsReviewer(contentsOf: dir.appendingPathComponent("missing.jsonl")), .user)
+        XCTAssertEqual(CodexUsage.approvalsReviewer(contentsOf: dir), .user)
+    }
+
+    func testApprovalsReviewerSkipsMalformedTruncatedAndUnrelatedLines() {
+        let lines = [
+            "",
+            "   ",
+            "not valid json at all",
+            "[1, 2, 3]",
+            #"{"timestamp":"2026-12-14T10:00:00Z","type":"session_meta","payload":{"id":"sess-resilient"}}"#,
+            #"{"timestamp":"2026-12-14T10:01:00Z","type":"turn_context","payload":{"cwd":"/work/doppio"}}"#,
+            #"{"timestamp":"2026-12-14T10:02:00Z","type":"event_msg","payload":{"type":"agent_message","message":"hello"}}"#,
+            threadSettingsLine(timestamp: "2026-12-14T10:03:00Z", approvalsReviewer: "auto_review"),
+            "",
+            "   ",
+            "{broken json",
+            #"{"timestamp":"2026-12-14T10:04:00Z","type":"turn_context","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":"user"}}}"#,
+            #"{"timestamp":"2026-12-14T10:05:00Z","type":"event_msg","payload":{"type":"other_event","thread_settings":{"approvals_reviewer":"user"}}}"#,
+            #"{"timestamp":"2026-12-14T10:06:00Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}"#,
+            #"{"timestamp":"2026-12-14T10:07:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{}}}"#,
+            #"{"timestamp":"2026-12-14T10:08:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":null}}}"#,
+            #"{"timestamp":"2026-12-14T10:09:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":"unknown"}}}"#,
+            #"{"timestamp":"2026-12-14T10:10:00Z","type":"event_msg","payload":{"type":"thread_settings_applied","thread_settings":{"approvals_reviewer":"us"#,
+        ]
+        XCTAssertEqual(CodexUsage.approvalsReviewer(Data(lines.joined(separator: "\n").utf8)), .autoReview)
     }
 }
