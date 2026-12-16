@@ -301,12 +301,21 @@ final class IslandModel: ObservableObject {
         guard !isFetchingAgyUsage, let path = Self.findAgyBinary() else { return }
         isFetchingAgyUsage = true
         Task { [weak self] in
-            let buckets = await Task.detached(priority: .utility) {
-                Self.fetchAgyUsage(executablePath: path)
+            let (resolved, buckets) = await Task.detached(priority: .utility) { () -> (resolved: Bool, buckets: [AgyQuotaBucket]?) in
+                // agy -p /usage opens a browser OAuth tab if run before oauth2.googleapis.com resolves after a restart.
+                var addrInfo: UnsafeMutablePointer<addrinfo>?
+                let status = getaddrinfo("oauth2.googleapis.com", nil, nil, &addrInfo)
+                if let addrInfo {
+                    freeaddrinfo(addrInfo)
+                }
+                guard status == 0 else { return (false, nil) }
+                return (true, Self.fetchAgyUsage(executablePath: path))
             }.value
             guard let self else { return }
             self.isFetchingAgyUsage = false
-            if let buckets {
+            if !resolved {
+                self.scheduleAgyUsageRefresh(after: 10)
+            } else if let buckets {
                 self.agyUsage = buckets
             }
         }
