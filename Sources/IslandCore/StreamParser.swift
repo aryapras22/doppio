@@ -1,9 +1,10 @@
 import Foundation
 
 public enum ContextWindows {
-    // Only Gemini 4 has a published window; Sonnet 5.5 and Opus 5.5 inside agy stay unknown until measured.
+    // Helium uses Antigravity's 512K limit, not the API's 1M; Claude models inside agy stay unknown until measured.
     public static func size(for model: String) -> Int? {
-        model.hasPrefix("gemini-4") ? 1_048_576 : nil
+        if model.hasPrefix("gemini-helium") { return 524_288 }
+        return model.hasPrefix("gemini-4") ? 1_048_576 : nil
     }
 }
 

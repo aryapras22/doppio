@@ -381,6 +381,18 @@ final class ParsingTests: XCTestCase {
         XCTAssertEqual(suffixedPacket.modelSlug, "gemini-4-hydrogen-medium")
     }
 
+    func testPacketWithoutModelDefaultsToGeminiHeliumHigh() throws {
+        let packet = try Packet.parse("---\nid: T55\nacceptance: swift test\n---\n# Goal\nx")
+        XCTAssertEqual(packet.modelSlug, "gemini-helium-high")
+    }
+
+    func testContextWindowsSizes() {
+        XCTAssertEqual(ContextWindows.size(for: "gemini-helium"), 524_288)
+        XCTAssertEqual(ContextWindows.size(for: "gemini-helium-high"), 524_288)
+        XCTAssertEqual(ContextWindows.size(for: "gemini-4-neon-high"), 1_048_576)
+        XCTAssertNil(ContextWindows.size(for: "claude-opus-5-5-high"))
+    }
+
     private func fixture(_ name: String) throws -> String {
         try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/\(name)"), encoding: .utf8)
     }
