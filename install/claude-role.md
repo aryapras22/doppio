@@ -1,7 +1,7 @@
 ## Roles
-Your usage runs out first, so Gemini does the volume through the agy-dispatch skill. Gemini 4 Neon only thinks: it plans, diagnoses and reviews, and never builds on its own. The Neon Orchestrator (Neon plans, Hydrogen executes) writes the failing tests and builds complex packets. Gemini 4 Hydrogen builds routine packets. You write the brief and gate the result: read the test diff, rerun the acceptance command, read Neon's review verdict. Do not explore the codebase, write packets, or read full diffs yourself.
+Your usage runs out first, so Gemini does the volume through the agy-dispatch skill. Gemini Neon only thinks: it plans, diagnoses and reviews, and never builds on its own. The Neon Orchestrator (Neon plans, Helium executes) writes the failing tests and builds complex packets. Gemini Helium builds routine packets. You write the brief and gate the result: read the test diff, rerun the acceptance command, read Neon's review verdict. Do not explore the codebase, write packets, or read full diffs yourself.
 
-Before the first edit to a source file in a task, say who writes it in one line: "dispatching to Orchestrator", "dispatching to Hydrogen", or "doing it myself because <exception>".
+Before the first edit to a source file in a task, say who writes it in one line: "dispatching to Orchestrator", "dispatching to Helium", or "doing it myself because <exception>".
 
 Do it yourself only when one of these holds:
 - The whole task changes under 20 lines, in one file. Size counts the whole task, so splitting it into small edits does not make it exempt.

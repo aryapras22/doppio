@@ -1,11 +1,11 @@
 ---
 name: agy-dispatch
-description: Use for any coding, debugging, refactor, analysis, research or doc-drafting task that is not one of Claude's exceptions. Gemini 4 Neon only thinks (plans, diagnoses, reviews), Gemini 4 Hydrogen builds routine packets, the Neon Orchestrator builds complex ones, Carbon takes the hardest cases, and Claude only briefs and gates.
+description: Use for any coding, debugging, refactor, analysis, research or doc-drafting task that is not one of Claude's exceptions. Gemini Neon only thinks (plans, diagnoses, reviews), Gemini Helium builds routine packets, the Neon Orchestrator builds complex ones, Carbon takes the hardest cases, and Claude only briefs and gates.
 ---
 
 # agy-dispatch
 
-Claude's usage runs out first, so Gemini does the volume and Claude spends tokens only where a wrong call is expensive. Neon is expensive, so it only thinks: planning, diagnosis, review and research. It never builds on its own. Hydrogen builds routine packets, and the Neon Orchestrator builds the ones that need reasoning, with Neon planning and Hydrogen executing. Claude writes a short brief, checks the tests that define pass and fail, reruns the acceptance command, and reads Neon's review verdict. Claude does not read full diffs, explore the codebase, or write packets by hand.
+Claude's usage runs out first, so Gemini does the volume and Claude spends tokens only where a wrong call is expensive. Neon is expensive, so it only thinks: planning, diagnosis, review and research. It never builds on its own. Helium builds routine packets, and the Neon Orchestrator builds the ones that need reasoning, with Neon planning and Helium executing. Claude writes a short brief, checks the tests that define pass and fail, reruns the acceptance command, and reads Neon's review verdict. Claude does not read full diffs, explore the codebase, or write packets by hand.
 
 ## Who does what
 
@@ -15,9 +15,9 @@ Claude's usage runs out first, so Gemini does the volume and Claude spends token
     Neon (gemini-4-neon-high, cc-agy ask only)
       → reads the code, writes packets, diagnoses bugs, reviews builds, researches
     Orchestrator (gemini-pro-orchestrator-neon)
-      → Neon plans and reviews inside the run, Hydrogen searches, edits, builds and tests
+      → Neon plans and reviews inside the run, Helium searches, edits, builds and tests
       → writes failing tests, builds packets that match an Orchestrator case
-    Hydrogen (gemini-4-hydrogen-high)
+    Helium (gemini-helium-high)
       → builds routine packets: one module, narrow scope, clear test
       → doc drafts and quick lookups
     Codex (codex or codex/<model>, optional)
@@ -27,18 +27,18 @@ Claude still writes it directly when the whole task is under ~20 lines in one fi
 
 ## Orchestrator build cases
 
-A packet builds on `gemini-pro-orchestrator-neon`, not Hydrogen, when any of these holds:
+A packet builds on `gemini-pro-orchestrator-neon`, not Helium, when any of these holds:
 
 - Multi-file debugging: the cause is unknown, or the symptom and the likely cause sit in different modules.
 - Complex refactor: scope spans 3 or more files or 2 or more modules, or it changes a shared type, protocol or interface that has call sites.
 - Agentic workflow: the acceptance command needs many build and test iterations, such as an SDK upgrade, an API migration, a suite with many failures, a flaky test hunt, or performance work against a benchmark.
-- A Hydrogen packet failed once.
+- A Helium packet failed once.
 
-Everything else builds on Hydrogen. No packet uses a `gemini-4-neon` or `gemini-4-carbon` model.
+Everything else builds on Helium. No packet uses a `gemini-4-neon` or `gemini-4-carbon` model.
 
 ## Carbon cases
 
-Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more of the codebase and spends more thinking tokens than Neon, and it draws on the same Gemini quota pool, so it is a rung above Neon and never the default for interactive work. Like Neon it only thinks; a build that needs it uses `gemini-pro-orchestrator`, where Carbon plans and Hydrogen executes. Use it only when one of these holds:
+Carbon (`gemini-4-carbon-high`) is the strongest Gemini model. It reads more of the codebase and spends more thinking tokens than Neon, and it draws on the same Gemini quota pool, so it is a rung above Neon and never the default for interactive work. Like Neon it only thinks; a build that needs it uses `gemini-pro-orchestrator`, where Carbon plans and Helium executes. Use it only when one of these holds:
 
 - Deep diagnosis: a long-running root-cause investigation, such as a cause spread across modules, an intermittent failure, or one that needs many hypotheses tested. Start it on Carbon instead of Neon.
 - Neon got stuck: its root cause did not survive the repro test, or it keeps circling the same hypotheses.
@@ -65,7 +65,7 @@ Carbon (`gemini-4-carbon-high`) is the strongest Gemini 4 model. It reads more o
    ```
    Claude checks test immutability itself: `git diff <test-commit>..HEAD --name-only -- <test dirs>` must be empty.
 6. Gate. Claude reruns the acceptance command, runs `git diff --stat <base>..HEAD`, and reads Neon's verdict. Issues go back through `cc-agy continue T1 "<verdict>"`, one round.
-7. Escalate after that round: Hydrogen packets go to the Neon Orchestrator, then the Carbon Orchestrator (`gemini-pro-orchestrator`), then Claude. Neon Orchestrator packets go to the Carbon Orchestrator, then Claude.
+7. Escalate after that round: Helium packets go to the Neon Orchestrator, then the Carbon Orchestrator (`gemini-pro-orchestrator`), then Claude. Neon Orchestrator packets go to the Carbon Orchestrator, then Claude.
 8. Merge passing branches (`agy/T1`) one at a time and run the full suite after each merge.
 
 ## Bugs
@@ -82,9 +82,9 @@ Neon handles most interactive debugging. Carbon takes deep, long-running investi
 ## Docs and research
 
     spec, backlog, design → Neon read-only gathers facts → Claude writes the doc
-    learning note, README, API reference → Hydrogen drafts from the diff → Claude edits for humanizer rules
+    learning note, README, API reference → Helium drafts from the diff → Claude edits for humanizer rules
     commit messages → Claude
-    codebase question → Neon read-only (Hydrogen for one module)
+    codebase question → Neon read-only (Helium for one module)
     one web fact → Claude WebSearch standard
     multi-source web research → Neon read-only with search_web, links included → Claude checks the claims a decision rests on
     SEO or security audit → Claude runs the skill → each finding becomes a brief
@@ -95,33 +95,30 @@ Neon handles most interactive debugging. Carbon takes deep, long-running investi
 cc-agy ask --title "<short topic>" --model gemini-4-neon-high --mode plan "<question>. Answer in under 30 lines, file:line plus one sentence each."
 ```
 
-Plan mode cannot edit files. Always name an output cap, since Claude pays to read whatever comes back. Neon hallucinates more than Hydrogen (13.9% vs 8.7%), so every claim about code cites file:line and Claude spot-checks one before acting on it. agy has `search_web` but no URL fetch tool.
+Plan mode cannot edit files. Always name an output cap, since Claude pays to read whatever comes back. Neon hallucinates (13.9%, against 8.7% for Hydrogen, the previous builder), so every claim about code cites file:line and Claude spot-checks one before acting on it. agy has `search_web` but no URL fetch tool.
 
 ## Models
 
-`agy models` is the source of truth for slugs.
+`agy models` is the source of truth for slugs. Google dropped the generation number from display names in December 2026 (Gemini Neon, Gemini Carbon), but the Neon, Carbon and Hydrogen slugs keep `gemini-4-`. Helium's slug is `gemini-helium`, with no number. Argon and 3.8 Flash are Enterprise-only in Antigravity.
 
 | Slug | Efforts | Use |
 |---|---|---|
-| `gemini-4-hydrogen-*` | low, medium, high, xhigh | Default builder (`high`); `medium` for doc drafts and one-module lookups |
+| `gemini-helium-*` | low, medium, high, xhigh | Default builder (`high`); `medium` for doc drafts and one-module lookups |
+| `gemini-4-hydrogen-*` | low, medium, high, xhigh | Fallback builder when Helium is unavailable; same quota pool, so it does not help when the pool is out |
 | `gemini-4-neon-*` | low, medium, high, xhigh | Thinking only: plan, interactive debugging, review, research (`high`) |
 | `gemini-4-carbon-*` | low, medium, high | Deep root-cause investigations and bugs Neon got stuck on, see Carbon cases |
-| `gemini-4-argon-*` | low, medium, high | Quota overflow (own weekly limit), or code written against docs where a guessed API is costly |
 | `gemini-pro-orchestrator-neon` | none | Test runs and complex builds |
 | `gemini-pro-orchestrator` | none | Carbon planner, last build rung before Claude |
-| `gemini-pro-orchestrator-argon` | none | Complex builds when the Gemini pool is low |
-| `gemini-3.8-flash-*` | low, medium, high | Mechanical packets or quota overflow |
 | `claude-sonnet-5-5-*` | low, medium, high | Overflow builds on agy's Claude and GPT pool |
 | `claude-opus-5-5-*` | low, medium, high | Overflow thinking on the same pool |
-| `gpt-oss-120b-medium` | medium | Last resort, mechanical packets only |
 | `codex` | none | Codex CLI default model, optional builder or first fallback after agy pools |
 | `codex/<model>`, `*-codex` | none | Specific Codex model via `codex exec --json`, without drawing on agy quota pools |
 
-Orchestrator slugs take no effort suffix; agy rejects one, and `cc-agy` leaves it off whatever the packet's `effort` says. Codex slugs (`codex`, `codex/<model>`, `*-codex`) also take no effort suffix and run through `codex exec --json` without drawing on agy quota pools. The executor is Hydrogen unless agy's settings change it. Neon's context is 512K in Antigravity; Carbon's is unconfirmed.
+Orchestrator slugs take no effort suffix; agy rejects one, and `cc-agy` leaves it off whatever the packet's `effort` says. Codex slugs (`codex`, `codex/<model>`, `*-codex`) also take no effort suffix and run through `codex exec --json` without drawing on agy quota pools. The executor is Helium by default and falls back to Hydrogen; `/model` changes it on the Orchestrator row. Neon's context is 512K in Antigravity; Carbon's is unconfirmed.
 
 ## Quota
 
-Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to Argon, then `claude-opus-5-5-high`. Building falls back to the Argon Orchestrator, then 3.8 Flash, then `claude-sonnet-5-5-high`, then GPT-OSS. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan. When agy's Gemini, Argon, Flash, and Claude/GPT pools are out, fall back to Codex (`codex` or `codex/<model>`) first. When Codex is out or unavailable too, follow Claude-only mode in the Roles section of CLAUDE.md: ask the user, and they turn it on with `touch ~/.claude/solo`.
+Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back to `claude-opus-5-5-high` and building to `claude-sonnet-5-5-high`. The Claude models run inside agy and draw on its Claude and GPT pool, not on the Claude plan. When agy's Gemini and Claude/GPT pools are out, fall back to Codex (`codex` or `codex/<model>`) first. When Codex is out or unavailable too, follow Claude-only mode in the Roles section of CLAUDE.md: ask the user, and they turn it on with `touch ~/.claude/solo`.
 
 ## Packet
 
@@ -129,7 +126,7 @@ Check with `agy -p "/usage"`. When the Gemini pool is low, thinking falls back t
 ---
 id: T3
 title: coupon rules
-model: gemini-4-hydrogen
+model: gemini-helium
 effort: high
 acceptance: npm test -- cart
 scope: [src/cart/**, src/api/cart.ts]
@@ -140,7 +137,7 @@ scope: [src/cart/**, src/api/cart.ts]
 <rules, interfaces to keep>
 ```
 
-Copy this block to `.plans/FORMAT.md` before the plan step, together with the Orchestrator build cases, replacing any older copy. `cc-agy` joins model and effort into the slug `agy models` lists (`gemini-4-hydrogen-high`), except for Orchestrator and Codex models. A packet can set `model: codex` or `model: codex/<model>` either on purpose or as quota fallback. The working tree must be clean before `start`; packets under `.plans/` are ignored for that check.
+Copy this block to `.plans/FORMAT.md` before the plan step, together with the Orchestrator build cases, replacing any older copy. `cc-agy` joins model and effort into the slug `agy models` lists (`gemini-helium-high`), except for Orchestrator and Codex models. A packet can set `model: codex` or `model: codex/<model>` either on purpose or as quota fallback. The working tree must be clean before `start`; packets under `.plans/` are ignored for that check.
 
 ## Rollover
 
