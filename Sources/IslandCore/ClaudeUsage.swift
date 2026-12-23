@@ -31,7 +31,7 @@ public enum ClaudeUsage {
     private static func lineRegex(prefix: String) -> NSRegularExpression {
         let escaped = NSRegularExpression.escapedPattern(for: prefix)
         return try! NSRegularExpression(
-            pattern: "^\\s*\(escaped):\\s*(\\d+(?:\\.\\d+)?)%\\s+used\\s*·\\s*resets\\s+(.+?)\\s*\\(([^)]+)\\)\\s*$",
+            pattern: "^\\s*\(escaped):\\s*(\\d+(?:\\.\\d+)?)%\\s+used\\s*·(?:[^·\\r\\n]+·)*[ \\t]*resets\\s+(.+?)\\s*\\(([^)]+)\\)\\s*$",
             options: [.anchorsMatchLines]
         )
     }

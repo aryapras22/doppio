@@ -35,6 +35,13 @@ final class ClaudeUsageTests: XCTestCase {
         XCTAssertEqual(limits.sevenDay, RateLimitWindow(usedPercentage: 100, resetsAt: 1_794_988_800))
     }
 
+    func testElapsedWindowSegmentParses() throws {
+        let text = "Current session: 9% used · 30m of 5h · resets Dec 23 at 3:30pm (Asia/Jakarta)\nCurrent week (all models): 37% used · day 7 of 7 · resets Dec 23 at 3pm (Asia/Jakarta)"
+        let limits = try XCTUnwrap(ClaudeUsage.parse(envelope(text), now: 1_797_998_400))
+        XCTAssertEqual(limits.fiveHour, RateLimitWindow(usedPercentage: 9, resetsAt: 1_798_014_600))
+        XCTAssertEqual(limits.sevenDay, RateLimitWindow(usedPercentage: 37, resetsAt: 1_798_012_800))
+    }
+
     func testOutputWithoutPlanLimitsGivesNil() {
         XCTAssertNil(ClaudeUsage.parse(envelope("You are using an API key; plan limits do not apply."), now: 1_794_960_000))
         XCTAssertNil(ClaudeUsage.parse(Data("not json".utf8), now: 1_794_960_000))
