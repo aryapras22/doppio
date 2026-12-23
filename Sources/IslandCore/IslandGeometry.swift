@@ -30,7 +30,7 @@ public struct UsageLayout: Equatable, Sendable {
         guard open else { return UsageLayout(sections: 1, bars: 0) }
         return UsageLayout(
             sections: 1 + (agyBars > 0 ? 1 : 0) + (codexBars > 0 ? 1 : 0),
-            bars: claudeBars + agyBars + codexBars
+            bars: (claudeLoggedOut ? 1 : claudeBars) + agyBars + codexBars
         )
     }
 }

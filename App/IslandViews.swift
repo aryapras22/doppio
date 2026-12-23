@@ -226,14 +226,18 @@ struct UsageSectionsView: View {
 
     private var usageContent: some View {
         VStack(alignment: .leading, spacing: inlineReset ? 0 : 4) {
-            ForEach(claudeWindows, id: \.label) { item in
-                UsageRow(
-                    label: item.label,
-                    percentage: item.window.usedPercentage,
-                    resetsAt: item.window.resetsAt,
-                    fill: .crema,
-                    inlineReset: inlineReset
-                )
+            if model.claudeLoggedOut {
+                claudeLoggedOutRow
+            } else {
+                ForEach(claudeWindows, id: \.label) { item in
+                    UsageRow(
+                        label: item.label,
+                        percentage: item.window.usedPercentage,
+                        resetsAt: item.window.resetsAt,
+                        fill: .crema,
+                        inlineReset: inlineReset
+                    )
+                }
             }
             if !agyBuckets.isEmpty {
                 sectionHeader("GEMINI USAGE")
@@ -261,6 +265,19 @@ struct UsageSectionsView: View {
             }
         }
         .padding(.top, inlineReset ? 0 : 4)
+    }
+
+    private var claudeLoggedOutRow: some View {
+        HStack {
+            (Text("logged out").foregroundStyle(Color.tomato)
+                + Text(" · ").foregroundStyle(Color.mocha)
+                + Text("run claude auth login").foregroundStyle(Color.latte))
+                .font(Theme.readout(12))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Spacer(minLength: 0)
+        }
+        .frame(height: inlineReset ? IslandGeometry.usageBarHeight : nil)
     }
 
     private var firstHeaderLine: some View {
@@ -305,8 +322,13 @@ struct UsageSectionsView: View {
     }
 
     private var closedSummaryText: some View {
+        let claudePart: Text? = if model.claudeLoggedOut {
+            Text("CLAUDE ").foregroundStyle(Color.crema) + Text("logged out").foregroundStyle(Color.tomato)
+        } else {
+            model.store.rateLimits?.fiveHour.map { Self.summaryPart(label: "CLAUDE", percentage: $0.usedPercentage, color: .crema) }
+        }
         let parts: [Text] = [
-            model.store.rateLimits?.fiveHour.map { Self.summaryPart(label: "CLAUDE", percentage: $0.usedPercentage, color: .crema) },
+            claudePart,
             model.agyUsage.first { $0.id == "gemini-5h" }.map { Self.summaryPart(label: "GEMINI", percentage: $0.usedPercentage, color: .mint) },
             model.codexUsage?.fiveHour.map { Self.summaryPart(label: "CODEX", percentage: $0.usedPercentage, color: .sky) },
         ].compactMap { $0 }

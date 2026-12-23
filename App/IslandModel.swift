@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import IslandCore
+import os
 import ServiceManagement
 import SwiftUI
 
@@ -48,6 +49,7 @@ final class IslandModel: ObservableObject {
     @Published private(set) var totals = IslandModel.loadTotals()
     @Published private(set) var agyUsage: [AgyQuotaBucket] = []
     @Published private(set) var codexUsage: RateLimits?
+    @Published private(set) var claudeLoggedOut = false
     @Published private(set) var peek: PeekItem?
     @Published var expanded = false
     @Published var notch = CGSize(width: 200, height: 32)
@@ -62,6 +64,12 @@ final class IslandModel: ObservableObject {
     }
     @Published var playSounds = UserDefaults.standard.object(forKey: "playSounds") as? Bool ?? true {
         didSet { UserDefaults.standard.set(playSounds, forKey: "playSounds") }
+    }
+
+    private enum ClaudeUsagePollResult: Sendable {
+        case limits(RateLimits)
+        case authStatus(Bool)
+        case unknown
     }
 
     private struct TranscriptState: Sendable {
@@ -149,7 +157,13 @@ final class IslandModel: ObservableObject {
         let claudeBars = (store.rateLimits?.fiveHour != nil ? 1 : 0) + (store.rateLimits?.sevenDay != nil ? 1 : 0)
         let agyBars = visibleAgyUsage.count
         let codexBars = (codexUsage?.fiveHour != nil ? 1 : 0) + (codexUsage?.sevenDay != nil ? 1 : 0)
-        return UsageLayout.make(open: open, claudeBars: claudeBars, agyBars: agyBars, codexBars: codexBars)
+        return UsageLayout.make(
+            open: open,
+            claudeBars: claudeBars,
+            agyBars: agyBars,
+            codexBars: codexBars,
+            claudeLoggedOut: claudeLoggedOut
+        )
     }
 
     /// Top-level sessions in start order, each followed by its builders; a builder whose parent is gone is promoted to top level.
@@ -325,13 +339,20 @@ final class IslandModel: ObservableObject {
         guard !isFetchingClaudeUsage, let path = Self.findClaudeBinary() else { return }
         isFetchingClaudeUsage = true
         Task { [weak self] in
-            let limits = await Task.detached(priority: .utility) {
+            let result = await Task.detached(priority: .utility) {
                 Self.fetchClaudeUsage(executablePath: path)
             }.value
             guard let self else { return }
             self.isFetchingClaudeUsage = false
-            if let limits {
+            switch result {
+            case .limits(let limits):
                 self.store.updateRateLimits(limits)
+                if self.claudeLoggedOut { self.claudeLoggedOut = false }
+            case .authStatus(let loggedIn):
+                let loggedOut = !loggedIn
+                if self.claudeLoggedOut != loggedOut { self.claudeLoggedOut = loggedOut }
+            case .unknown:
+                break
             }
         }
     }
@@ -360,17 +381,24 @@ final class IslandModel: ObservableObject {
         return try? AgyUsage.parse(data)
     }
 
-    private nonisolated static func fetchClaudeUsage(executablePath: String) -> RateLimits? {
+    private nonisolated static func fetchClaudeUsage(executablePath: String) -> ClaudeUsagePollResult {
         let arguments = [
             "-p", "/usage",
             "--output-format", "json",
             "--no-session-persistence",
             "--settings", #"{"disableAllHooks":true}"#,
         ]
-        guard let data = runUsageCommand(executablePath: executablePath, arguments: arguments) else {
-            return nil
+        guard let data = runUsageCommand(executablePath: executablePath, arguments: arguments, allowNonZeroExit: true) else {
+            return .unknown
         }
-        return ClaudeUsage.parse(data)
+        if let limits = ClaudeUsage.parse(data) {
+            return .limits(limits)
+        }
+        guard let authData = runUsageCommand(executablePath: executablePath, arguments: ["auth", "status"], allowNonZeroExit: true),
+              let loggedIn = ClaudeUsage.parseAuthStatus(authData) else {
+            return .unknown
+        }
+        return .authStatus(loggedIn)
     }
 
     private func refreshIdleAgy() {
@@ -416,7 +444,11 @@ final class IslandModel: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    private nonisolated static func runUsageCommand(executablePath: String, arguments: [String]) -> Data? {
+    private nonisolated static func runUsageCommand(
+        executablePath: String,
+        arguments: [String],
+        allowNonZeroExit: Bool = false
+    ) -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
@@ -426,21 +458,26 @@ final class IslandModel: ObservableObject {
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
 
-        let timeoutWork = DispatchWorkItem {
-            if process.isRunning { process.terminate() }
-        }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: timeoutWork)
-        defer { timeoutWork.cancel() }
-
         do {
             try process.run()
         } catch {
             return nil
         }
 
+        let timedOut = OSAllocatedUnfairLock(initialState: false)
+        let timeoutWork = DispatchWorkItem {
+            guard process.isRunning else { return }
+            timedOut.withLock { $0 = true }
+            process.terminate()
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: timeoutWork)
+        defer { timeoutWork.cancel() }
+
         let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
+        timeoutWork.cancel()
+        guard !timedOut.withLock({ $0 }), process.terminationReason == .exit else { return nil }
+        guard allowNonZeroExit || process.terminationStatus == 0 else { return nil }
         return data
     }
 

@@ -5,6 +5,10 @@ public enum ClaudeUsage {
         let result: String
     }
 
+    private struct AuthStatus: Decodable {
+        let loggedIn: Bool
+    }
+
     private static let fiveHourRegex = lineRegex(prefix: "Current session")
     private static let sevenDayRegex = lineRegex(prefix: "Current week (all models)")
 
@@ -21,7 +25,7 @@ public enum ClaudeUsage {
     }
 
     public static func parseAuthStatus(_ data: Data) -> Bool? {
-        nil
+        (try? JSONDecoder().decode(AuthStatus.self, from: data))?.loggedIn
     }
 
     private static func lineRegex(prefix: String) -> NSRegularExpression {
