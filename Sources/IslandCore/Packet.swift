@@ -14,10 +14,10 @@ public struct Packet: Equatable, Sendable {
     public var title: String?
     public var text: String
 
-    public static let defaultModel = "gemini-4-hydrogen"
+    public static let defaultModel = "gemini-helium"
     public static let defaultEffort = "high"
 
-    /// `agy models` lists slugs with the effort baked in (gemini-4-hydrogen-high), so the packet's model and effort are joined here.
+    /// `agy models` lists slugs with the effort baked in (gemini-helium-high), so the packet's model and effort are joined here.
     public var modelSlug: String { Self.slug(model: model, effort: effort) }
 
     public static func backend(for model: String) -> Agent {
