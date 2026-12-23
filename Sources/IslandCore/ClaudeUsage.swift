@@ -20,6 +20,10 @@ public enum ClaudeUsage {
         return RateLimits(fiveHour: fiveHour, sevenDay: sevenDay)
     }
 
+    public static func parseAuthStatus(_ data: Data) -> Bool? {
+        nil
+    }
+
     private static func lineRegex(prefix: String) -> NSRegularExpression {
         let escaped = NSRegularExpression.escapedPattern(for: prefix)
         return try! NSRegularExpression(

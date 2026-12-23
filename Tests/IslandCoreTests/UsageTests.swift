@@ -51,4 +51,46 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(totals.day, "2026-11-19")
         XCTAssertEqual(totals.agyTokens, 300)
     }
+
+    func testUsageLayoutCountsOneClaudeBarWhenOpenAndLoggedOut() {
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 0, agyBars: 0, claudeLoggedOut: true),
+            UsageLayout(sections: 1, bars: 1)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 2, agyBars: 0, claudeLoggedOut: true),
+            UsageLayout(sections: 1, bars: 1)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 0, agyBars: 2, codexBars: 1, claudeLoggedOut: true),
+            UsageLayout(sections: 3, bars: 4)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 2, agyBars: 2, codexBars: 2, claudeLoggedOut: true),
+            UsageLayout(sections: 3, bars: 5)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 2, agyBars: 1, claudeLoggedOut: true),
+            UsageLayout(sections: 2, bars: 2)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 0, agyBars: 0, codexBars: 2, claudeLoggedOut: true),
+            UsageLayout(sections: 2, bars: 3)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: true, claudeBars: 2, agyBars: 1, codexBars: 1, claudeLoggedOut: false),
+            UsageLayout(sections: 3, bars: 4)
+        )
+    }
+
+    func testUsageLayoutCountsZeroBarsWhenClosedAndLoggedOut() {
+        XCTAssertEqual(
+            UsageLayout.make(open: false, claudeBars: 0, agyBars: 0, claudeLoggedOut: true),
+            UsageLayout(sections: 1, bars: 0)
+        )
+        XCTAssertEqual(
+            UsageLayout.make(open: false, claudeBars: 2, agyBars: 2, codexBars: 2, claudeLoggedOut: true),
+            UsageLayout(sections: 1, bars: 0)
+        )
+    }
 }
