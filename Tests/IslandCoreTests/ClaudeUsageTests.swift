@@ -46,4 +46,39 @@ final class ClaudeUsageTests: XCTestCase {
         store.updateRateLimits(limits)
         XCTAssertEqual(store.rateLimits, limits)
     }
+
+    func testParseAuthStatusReturnsFalseWhenLoggedOut() {
+        let realistic = Data(#"{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}"#.utf8)
+        let minimal = Data(#"{"loggedIn":false}"#.utf8)
+        XCTAssertEqual(ClaudeUsage.parseAuthStatus(realistic), false)
+        XCTAssertEqual(ClaudeUsage.parseAuthStatus(minimal), false)
+    }
+
+    func testParseAuthStatusReturnsTrueWhenLoggedIn() {
+        let realistic = Data(#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}"#.utf8)
+        let minimal = Data(#"{"loggedIn":true}"#.utf8)
+        XCTAssertEqual(ClaudeUsage.parseAuthStatus(realistic), true)
+        XCTAssertEqual(ClaudeUsage.parseAuthStatus(minimal), true)
+    }
+
+    func testParseAuthStatusReturnsNilWhenLoggedInKeyIsMissing() {
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"authMethod":"none","apiProvider":"firstParty"}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data("{}".utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data("[]".utf8)))
+    }
+
+    func testParseAuthStatusReturnsNilWhenLoggedInIsNotBoolean() {
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":"false"}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":"true"}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":0}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":1}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":null}"#.utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":{}}"#.utf8)))
+    }
+
+    func testParseAuthStatusReturnsNilForMalformedJSON() {
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data("not json".utf8)))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data()))
+        XCTAssertNil(ClaudeUsage.parseAuthStatus(Data(#"{"loggedIn":false"#.utf8)))
+    }
 }
