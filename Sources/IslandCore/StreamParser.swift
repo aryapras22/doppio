@@ -1,9 +1,9 @@
 import Foundation
 
 public enum ContextWindows {
-    // Helium uses Antigravity's 512K limit, not the API's 1M; Claude models inside agy stay unknown until measured.
+    // Helium and Neon use Antigravity's 512K limit, not the API's 1M; Claude models inside agy stay unknown until measured.
     public static func size(for model: String) -> Int? {
-        if model.hasPrefix("gemini-helium") { return 524_288 }
+        if model.hasPrefix("gemini-helium") || model.hasPrefix("gemini-4-neon") { return 524_288 }
         return model.hasPrefix("gemini-4") ? 1_048_576 : nil
     }
 }

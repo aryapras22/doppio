@@ -389,7 +389,9 @@ final class ParsingTests: XCTestCase {
     func testContextWindowsSizes() {
         XCTAssertEqual(ContextWindows.size(for: "gemini-helium"), 524_288)
         XCTAssertEqual(ContextWindows.size(for: "gemini-helium-high"), 524_288)
-        XCTAssertEqual(ContextWindows.size(for: "gemini-4-neon-high"), 1_048_576)
+        XCTAssertEqual(ContextWindows.size(for: "gemini-4-neon-high"), 524_288)
+        XCTAssertEqual(ContextWindows.size(for: "gemini-4-carbon-high"), 1_048_576)
+        XCTAssertEqual(ContextWindows.size(for: "gemini-4-hydrogen-high"), 1_048_576)
         XCTAssertNil(ContextWindows.size(for: "claude-opus-5-5-high"))
     }
 
