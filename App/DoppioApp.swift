@@ -160,7 +160,7 @@ struct LocalModelsSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: 76)
+            .frame(height: 88)
         }
     }
 
@@ -180,22 +180,60 @@ struct LocalModelRow: View {
         row.isBusy == true ? .amber : .mocha
     }
 
-    private var detail: String {
-        let memory = row.memoryBytes.map { "\(LocalModelsSection.gigabytes($0)) GB" }
-        let gpu = row.gpuPercent.map { "GPU \(Int($0.rounded()))%" }
-        return [memory, gpu].compactMap { $0 }.joined(separator: " · ")
+    private var memoryPercent: Double? {
+        row.memoryBytes.map { Double($0) / Double(ProcessInfo.processInfo.physicalMemory) * 100 }
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Rectangle().fill(stateColor).frame(width: 8, height: 8).padding(.top, 4)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.name).font(Theme.name(13)).foregroundStyle(Color.latte).lineLimit(1)
-                Text(detail).font(Theme.readout(12)).foregroundStyle(Color.mocha).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(row.name).font(Theme.name(13)).foregroundStyle(Color.latte)
+                    Spacer(minLength: 0)
+                    Text(stateLabel).font(Theme.readout(14)).foregroundStyle(stateColor)
+                }
+                .lineLimit(1)
+                HStack(spacing: 0) {
+                    ModelGauge(label: "RAM", value: row.memoryBytes.map { "\(LocalModelsSection.gigabytes($0)) GB" }, percent: memoryPercent)
+                    Spacer(minLength: 0)
+                    ModelGauge(label: "GPU", value: row.gpuPercent.map(Self.percentText), percent: row.gpuPercent)
+                    Spacer(minLength: 0)
+                    ModelGauge(label: "CPU", value: row.cpuPercent.map(Self.percentText), percent: row.cpuPercent)
+                }
             }
-            Spacer(minLength: 8)
-            Text(stateLabel).font(Theme.readout(14)).foregroundStyle(stateColor).lineLimit(1)
         }
+    }
+
+    private static func percentText(_ percent: Double) -> String { "\(Int(percent.rounded()))%" }
+}
+
+/// Share of the whole Mac, so the bars compare directly with the CPU and memory tiles.
+private struct ModelGauge: View {
+    let label: String
+    let value: String?
+    let percent: Double?
+    private let segments = 10
+
+    var body: some View {
+        let filled = Int(((percent ?? 0).rounded() / 100 * Double(segments)).rounded(.up))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 0) {
+                Text(label).foregroundStyle(Color.mocha)
+                Spacer(minLength: 0)
+                Text(value ?? "--").foregroundStyle(Color.latte)
+            }
+            .font(Theme.readout(12))
+            .lineLimit(1)
+            HStack(spacing: 2) {
+                ForEach(0..<segments, id: \.self) { index in
+                    Rectangle().fill(index < filled ? Color.crema : Color.roast).frame(height: 5)
+                }
+            }
+        }
+        .frame(width: 80)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) \(value ?? "unknown")")
     }
 }
 

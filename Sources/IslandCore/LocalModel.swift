@@ -59,8 +59,8 @@ public enum LocalModelScan {
             .map { String($0.dropFirst("FROM ".count)) }
     }
 
-    /// The counter drops when a process closes a GPU client, so a negative change counts as no use.
-    public static func gpuPercent(from previous: UInt64, to current: UInt64, seconds: Double) -> Double {
+    /// Use of one processor, from a counter of busy nanoseconds. The GPU counter drops when a process closes a GPU client, so a negative change counts as no use.
+    public static func busyPercent(from previous: UInt64, to current: UInt64, seconds: Double) -> Double {
         guard current > previous, seconds > 0 else { return 0 }
         return Double(current - previous) / 1e9 / seconds * 100
     }

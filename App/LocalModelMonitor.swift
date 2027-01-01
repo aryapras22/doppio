@@ -12,18 +12,22 @@ final class LocalModelMonitor: ObservableObject {
         let isBusy: Bool?
         let memoryBytes: UInt64?
         let gpuPercent: Double?
+        /// Of all cores together, the same scale as the CPU tile.
+        let cpuPercent: Double?
         var id: Int32 { pid }
     }
 
-    private struct GPUReading: Sendable {
-        let nanosecondsByPid: [Int32: UInt64]
+    /// Busy nanoseconds since each process started.
+    private struct BusyTimes: Sendable {
+        let gpu: [Int32: UInt64]
+        let cpu: [Int32: UInt64]
         let uptime: TimeInterval
     }
 
     private struct Reading: Sendable {
         var rows: [Row] = []
         var ollamaNames: [String: String] = [:]
-        var gpu: GPUReading?
+        var busyTimes: BusyTimes?
     }
 
     @Published private(set) var rows: [Row] = []
@@ -53,24 +57,29 @@ final class LocalModelMonitor: ObservableObject {
         if processes.contains(where: { $0.ollamaBlob.map { reading.ollamaNames[$0] == nil } ?? false }) {
             reading.ollamaNames = await fetchOllamaNames()
         }
-        let gpu = GPUReading(nanosecondsByPid: gpuTimeByPid(), uptime: ProcessInfo.processInfo.systemUptime)
-        reading.gpu = gpu
+        let usage = Dictionary(uniqueKeysWithValues: processes.compactMap { process in resourceUsage(of: process.pid).map { (process.pid, $0) } })
+        let now = BusyTimes(gpu: gpuTimeByPid(), cpu: usage.mapValues(cpuNanoseconds), uptime: ProcessInfo.processInfo.systemUptime)
+        reading.busyTimes = now
         for process in processes {
             let slots = await fetch("http://127.0.0.1:\(process.port)/slots")
             reading.rows.append(Row(
                 pid: process.pid,
                 name: process.ollamaBlob.map { reading.ollamaNames[$0] ?? "Ollama model" } ?? process.name,
                 isBusy: slots.flatMap(LocalModelScan.isBusy),
-                memoryBytes: footprint(of: process.pid).map { $0 + loadedWeights(of: process.pid) },
-                gpuPercent: gpuPercent(pid: process.pid, from: previous.gpu, to: gpu)
+                memoryBytes: usage[process.pid].map { $0.ri_phys_footprint + loadedWeights(of: process.pid) },
+                gpuPercent: busyPercent(pid: process.pid, \.gpu, from: previous.busyTimes, to: now),
+                cpuPercent: busyPercent(pid: process.pid, \.cpu, from: previous.busyTimes, to: now)
+                    .map { $0 / Double(ProcessInfo.processInfo.activeProcessorCount) }
             ))
         }
         return reading
     }
 
-    private nonisolated static func gpuPercent(pid: Int32, from previous: GPUReading?, to current: GPUReading) -> Double? {
-        guard let previous, let before = previous.nanosecondsByPid[pid], let now = current.nanosecondsByPid[pid] else { return nil }
-        return LocalModelScan.gpuPercent(from: before, to: now, seconds: current.uptime - previous.uptime)
+    private nonisolated static func busyPercent(
+        pid: Int32, _ processor: KeyPath<BusyTimes, [Int32: UInt64]>, from previous: BusyTimes?, to current: BusyTimes
+    ) -> Double? {
+        guard let previous, let before = previous[keyPath: processor][pid], let now = current[keyPath: processor][pid] else { return nil }
+        return LocalModelScan.busyPercent(from: before, to: now, seconds: current.uptime - previous.uptime)
     }
 
     // MARK: servers
@@ -107,13 +116,20 @@ final class LocalModelMonitor: ObservableObject {
 
     // MARK: per-process counters
 
-    /// Leaves out weights that llama.cpp maps from the model file; `loadedWeights` counts those.
-    private nonisolated static func footprint(of pid: pid_t) -> UInt64? {
+    /// Its footprint leaves out weights that llama.cpp maps from the model file; `loadedWeights` counts those.
+    private nonisolated static func resourceUsage(of pid: pid_t) -> rusage_info_v4? {
         var info = rusage_info_v4()
         let status = withUnsafeMutablePointer(to: &info) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) }
         }
-        return status == 0 ? info.ri_phys_footprint : nil
+        return status == 0 ? info : nil
+    }
+
+    /// The kernel reports CPU time in clock ticks, which are not nanoseconds on Apple chips.
+    private nonisolated static func cpuNanoseconds(_ usage: rusage_info_v4) -> UInt64 {
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        return (usage.ri_user_time + usage.ri_system_time) * UInt64(timebase.numer) / UInt64(timebase.denom)
     }
 
     private nonisolated static func loadedWeights(of pid: pid_t) -> UInt64 {

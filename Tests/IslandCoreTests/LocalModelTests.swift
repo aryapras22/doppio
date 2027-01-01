@@ -35,8 +35,8 @@ final class LocalModelTests: XCTestCase {
         XCTAssertEqual(LocalModelScan.ollamaBlob(show: Data(show.utf8)), "/Users/arya/.ollama/models/blobs/sha256-3e4c")
     }
 
-    func testGPUPercentIsShareOfElapsedTimeAndNeverNegative() {
-        XCTAssertEqual(LocalModelScan.gpuPercent(from: 1_000_000_000, to: 3_500_000_000, seconds: 5), 50)
-        XCTAssertEqual(LocalModelScan.gpuPercent(from: 3_000_000_000, to: 1_000_000_000, seconds: 5), 0)
+    func testBusyPercentIsShareOfElapsedTimeAndNeverNegative() {
+        XCTAssertEqual(LocalModelScan.busyPercent(from: 1_000_000_000, to: 3_500_000_000, seconds: 5), 50)
+        XCTAssertEqual(LocalModelScan.busyPercent(from: 3_000_000_000, to: 1_000_000_000, seconds: 5), 0)
     }
 }
