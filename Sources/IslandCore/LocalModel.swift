@@ -19,11 +19,13 @@ public enum LocalModelScan {
     private static let llamaServerDefaultPort = 8080
 
     public static func processes(psOutput: String) -> [LocalModelProcess] {
-        psOutput.split(separator: "\n").compactMap { line in
-            guard line.contains("llama-server") else { return nil }
-            let tokens = line.split(separator: " ")
-            guard tokens.count >= 2, let pid = Int32(tokens[0]),
-                  (String(tokens[1]) as NSString).lastPathComponent == "llama-server" else { return nil }
+        // Runs every 5 seconds over 160 KB of text: splitting it as bytes takes a tenth of the work of splitting Characters.
+        psOutput.utf8.split(separator: UInt8(ascii: "\n")).compactMap { line in
+            let start = line.split(separator: UInt8(ascii: " "), maxSplits: 2)
+            guard start.count >= 2, let pid = Int32(Substring(start[0])) else { return nil }
+            let executable = Substring(start[1])
+            guard executable == "llama-server" || executable.hasSuffix("/llama-server") else { return nil }
+            let tokens = Substring(line).split(separator: " ")
             let args = tokens.dropFirst(2)
             let path = value(of: ["-m", "--model"], in: args)
             let fileName = path.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
