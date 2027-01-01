@@ -88,6 +88,7 @@ final class IslandModel: ObservableObject {
     private var isFetchingClaudeUsage = false
     private var isScanningAgy = false
     private var isScanningCodexUsage = false
+    private var codexScanCache: [String: CodexUsage.CachedSnapshot] = [:]
     private var peekClear: DispatchWorkItem?
     private var transcripts: [String: TranscriptState] = [:]
     private var transcriptTasks: [String: Task<Void, Never>] = [:]
@@ -289,12 +290,14 @@ final class IslandModel: ObservableObject {
         guard !isScanningCodexUsage else { return }
         isScanningCodexUsage = true
         let day = Self.today
+        let cache = codexScanCache
         Task { [weak self] in
             let scan = await Task.detached(priority: .utility) {
-                CodexUsage.scan(day: day)
+                CodexUsage.scan(day: day, cache: cache)
             }.value
             guard let self else { return }
             self.isScanningCodexUsage = false
+            self.codexScanCache = scan.cache
             if let limits = scan.rateLimits, self.codexUsage != limits {
                 self.codexUsage = limits
             }

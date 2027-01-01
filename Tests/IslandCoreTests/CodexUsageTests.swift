@@ -408,6 +408,38 @@ final class CodexUsageTests: XCTestCase {
         XCTAssertTrue(nextDayScan.tokensBySession.isEmpty)
     }
 
+    func testScanReparsesOnlyFilesThatChanged() throws {
+        let root = try makeTempDir()
+        func write(input: Int, modifiedAt: String) throws {
+            try writeFile(
+                root: root,
+                relativePath: "2026/12/14/rollout-a.jsonl",
+                lines: [tokenCountLine(timestamp: "2026-12-14T10:00:00Z", input: input, output: 0)],
+                modifiedAt: modifiedAt
+            )
+        }
+        func scan(_ cache: [String: CodexUsage.CachedSnapshot], calendar: Calendar) -> (tokens: Int?, cache: [String: CodexUsage.CachedSnapshot]) {
+            let result = CodexUsage.scan(sessionsRoot: root, day: "2026-12-14", calendar: calendar, cache: cache)
+            return (result.tokensBySession["rollout-a"], result.cache)
+        }
+
+        try write(input: 1000, modifiedAt: "2026-12-14T10:00:00Z")
+        let first = scan([:], calendar: utc)
+        XCTAssertEqual(first.tokens, 1000)
+
+        // Same size and date with different content: the old count proves the file was not read again.
+        try write(input: 2000, modifiedAt: "2026-12-14T10:00:00Z")
+        XCTAssertEqual(scan(first.cache, calendar: utc).tokens, 1000)
+        // 10:00 UTC is already Dec 15 on Kiritimati, so a cached UTC day split must not be reused.
+        XCTAssertNil(scan(first.cache, calendar: calendar(identifier: "Pacific/Kiritimati")).tokens)
+
+        try write(input: 2000, modifiedAt: "2026-12-14T10:00:30Z")
+        XCTAssertEqual(scan(first.cache, calendar: utc).tokens, 2000)
+
+        try write(input: 30000, modifiedAt: "2026-12-14T10:00:00Z")
+        XCTAssertEqual(scan(first.cache, calendar: utc).tokens, 30000)
+    }
+
     func testScanOutputFeedsDailyTotalsSetCodexWithoutDoubleCounting() throws {
         let root = try makeTempDir()
         try writeFile(

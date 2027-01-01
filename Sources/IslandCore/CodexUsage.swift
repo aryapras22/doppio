@@ -151,40 +151,51 @@ public enum CodexUsage {
         return parse(data, fallbackSessionId: fallback, calendar: calendar)
     }
 
+    public struct CachedSnapshot: Sendable {
+        let modifiedAt: Date
+        let size: Int
+        let timeZone: TimeZone
+        let snapshot: CodexSessionSnapshot
+    }
+
+    /// Pass the returned cache to the next scan: a day's logs reach tens of MB, and only changed files need parsing again.
     public static func scan(
         sessionsRoot: URL = defaultSessionsRoot,
         day: String,
-        calendar: Calendar = .current
-    ) -> (rateLimits: RateLimits?, tokensBySession: [String: Int]) {
+        calendar: Calendar = .current,
+        cache: [String: CachedSnapshot] = [:]
+    ) -> (rateLimits: RateLimits?, tokensBySession: [String: Int], cache: [String: CachedSnapshot]) {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: sessionsRoot.path, isDirectory: &isDir), isDir.boolValue else {
-            return (nil, [:])
+            return (nil, [:], [:])
         }
 
         struct CandidateFile {
             let url: URL
             let resolvedPath: String
             let modifiedAt: Date
+            let size: Int
         }
 
         var files: [CandidateFile] = []
         if let enumerator = FileManager.default.enumerator(
             at: sessionsRoot,
-            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
             options: [.skipsPackageDescendants]
         ) {
             for case let fileURL as URL in enumerator {
                 guard fileURL.pathExtension == "jsonl" else { continue }
-                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey])
+                let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
                 guard values?.isRegularFile == true else { continue }
                 files.append(CandidateFile(
                     url: fileURL,
                     resolvedPath: fileURL.resolvingSymlinksInPath().standardizedFileURL.path,
-                    modifiedAt: values?.contentModificationDate ?? .distantPast
+                    modifiedAt: values?.contentModificationDate ?? .distantPast,
+                    size: values?.fileSize ?? 0
                 ))
             }
         }
-        guard !files.isEmpty else { return (nil, [:]) }
+        guard !files.isEmpty else { return (nil, [:], [:]) }
 
         files.sort {
             if $0.modifiedAt != $1.modifiedAt { return $0.modifiedAt > $1.modifiedAt }
@@ -198,6 +209,17 @@ public enum CodexUsage {
         var bestRateLimitsAt: Double?
         var tokensBySession: [String: Int] = [:]
         var scannedPaths: Set<String> = []
+        var usedCache: [String: CachedSnapshot] = [:]
+
+        func snapshot(of file: CandidateFile) -> CodexSessionSnapshot? {
+            if let hit = cache[file.resolvedPath], hit.modifiedAt == file.modifiedAt, hit.size == file.size, hit.timeZone == calendar.timeZone {
+                usedCache[file.resolvedPath] = hit
+                return hit.snapshot
+            }
+            guard let parsed = parse(contentsOf: file.url, calendar: calendar) else { return nil }
+            usedCache[file.resolvedPath] = CachedSnapshot(modifiedAt: file.modifiedAt, size: file.size, timeZone: calendar.timeZone, snapshot: parsed)
+            return parsed
+        }
 
         func record(_ snapshot: CodexSessionSnapshot, includeTokens: Bool) {
             if includeTokens, let sessionId = snapshot.sessionId, !sessionId.isEmpty {
@@ -224,7 +246,7 @@ public enum CodexUsage {
             let modifiedOnOrAfterDay = startOfDay.map { file.modifiedAt >= $0 } ?? true
             guard inDayDir || modifiedOnOrAfterDay else { continue }
             scannedPaths.insert(file.resolvedPath)
-            if let snapshot = parse(contentsOf: file.url, calendar: calendar) {
+            if let snapshot = snapshot(of: file) {
                 record(snapshot, includeTokens: true)
             }
         }
@@ -239,12 +261,12 @@ public enum CodexUsage {
             }
             guard fallbackScanned < maxFallbackFiles else { break }
             fallbackScanned += 1
-            if let snapshot = parse(contentsOf: file.url, calendar: calendar) {
+            if let snapshot = snapshot(of: file) {
                 record(snapshot, includeTokens: false)
             }
         }
 
-        return (bestRateLimits, tokensBySession)
+        return (bestRateLimits, tokensBySession, usedCache)
     }
 
     private static func nonCachedTokens(from usage: RawTokenUsage) -> Int? {
