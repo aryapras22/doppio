@@ -6,6 +6,7 @@ import SwiftUI
 struct DoppioApp: App {
     @StateObject private var model: IslandModel
     @StateObject private var ticker: FrameTicker
+    @StateObject private var system: SystemMonitor
     private let island: IslandController
     private let ledgerStore: LedgerStore
     private let historyWindow: HistoryWindowController
@@ -16,6 +17,7 @@ struct DoppioApp: App {
         let model = IslandModel()
         _model = StateObject(wrappedValue: model)
         _ticker = StateObject(wrappedValue: model.menuTicker)
+        _system = StateObject(wrappedValue: model.system)
         island = IslandController(model: model)
         let ledgerStore = LedgerStore(model: model)
         self.ledgerStore = ledgerStore
@@ -30,79 +32,123 @@ struct DoppioApp: App {
         } label: {
             // A plain Image only: a custom view with its own observed state here makes MenuBarExtra redraw nonstop.
             let frame = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : ticker.frame % 12
-            Image(nsImage: MenuBarLabel.image(
-                cupFrame: model.isBrewing(.claude) ? frame : nil,
-                robotFrame: model.isBrewing(.agy) ? frame : nil,
-                codexFrame: model.isBrewing(.codex) ? frame : nil,
-                claudeUsage: model.fiveHourUsage(.claude),
-                agyUsage: model.fiveHourUsage(.agy),
-                codexUsage: model.fiveHourUsage(.codex),
-                showCodex: model.hasLive(.codex) || model.fiveHourUsage(.codex) != nil,
-                needsYou: model.needsYou
+            Image(nsImage: MenuBarImage.image(
+                agents: MenuBarAgents(
+                    cupFrame: model.isBrewing(.claude) ? frame : nil,
+                    robotFrame: model.isBrewing(.agy) ? frame : nil,
+                    codexFrame: model.isBrewing(.codex) ? frame : nil,
+                    showCodex: model.hasLive(.codex),
+                    needsYou: model.needsYou
+                ),
+                stats: MenuBarStats(system.reading)
             ))
         }
         .menuBarExtraStyle(.window)
     }
 }
 
-/// The status item is drawn as a non-template image; a plain SwiftUI label is recoloured monochrome by the menu bar.
-struct MenuBarLabel: View {
+/// The numbers in the menu bar as shown, so that an unchanged text needs no new image.
+struct MenuBarStats: Equatable {
+    var cpu: Int?
+    var gpu: Int?
+    var down = "--"
+    var up = "--"
+
+    init(_ reading: SystemMonitor.Reading) {
+        cpu = reading.cpu.last.map { Int(($0.total * 100).rounded()) }
+        gpu = reading.gpuPercent
+        if reading.connection != nil, let rate = reading.network.last {
+            down = NetworkRate.shortText(bitsPerSecond: rate.downBitsPerSecond)
+            up = NetworkRate.shortText(bitsPerSecond: rate.upBitsPerSecond)
+        }
+    }
+}
+
+struct MenuBarAgents: View, Hashable {
     let cupFrame: Int?
     let robotFrame: Int?
     let codexFrame: Int?
-    let claudeUsage: Int?
-    let agyUsage: Int?
-    let codexUsage: Int?
     let showCodex: Bool
     let needsYou: Bool
 
-    private func agent(_ sprite: Sprite, usage: Int?, color: Color) -> some View {
-        HStack(alignment: .bottom, spacing: 3) {
-            PixelView(sprite: sprite, scale: 1.5)
-            if let usage {
-                Text("\(usage)%").font(Theme.readout(15)).foregroundStyle(usage > 80 ? Color.tomato : color).fixedSize()
-            }
-        }
-    }
-
     var body: some View {
-        HStack(alignment: .bottom, spacing: 7) {
-            agent(Sprites.menuBarCup(steamFrame: cupFrame), usage: claudeUsage, color: .crema)
-            agent(Sprites.menuBarRobot(frame: robotFrame), usage: agyUsage, color: .mint)
+        HStack(alignment: .bottom, spacing: 4) {
+            PixelView(sprite: Sprites.menuBarCup(steamFrame: cupFrame), scale: 1.5)
+            PixelView(sprite: Sprites.menuBarRobot(frame: robotFrame), scale: 1.5)
             if showCodex {
-                agent(Sprites.menuBarCodex(frame: codexFrame), usage: codexUsage, color: .sky)
+                PixelView(sprite: Sprites.menuBarCodex(frame: codexFrame), scale: 1.5)
             }
             if needsYou { Rectangle().fill(Color.tomato).frame(width: 7, height: 7) }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.roast))
+    }
+}
+
+struct MenuBarNumbers: View {
+    let stats: MenuBarStats
+
+    /// Fixed width, or the icons beside it in the menu bar would shift with every new number.
+    private func line(_ label: String, _ value: String, width: CGFloat, labelColor: Color, valueColor: Color = .latte) -> some View {
+        HStack(spacing: 0) {
+            Text(label).foregroundStyle(labelColor).fixedSize()
+            Spacer(minLength: 0)
+            Text(value).foregroundStyle(valueColor).fixedSize()
+        }
+        .font(Theme.readout(12))
+        .frame(width: width, height: 9)
     }
 
-    private static var cache: [String: NSImage] = [:]
-    private static var cachedUsage: [Int?] = []
+    private func percentLine(_ label: String, _ percent: Int?) -> some View {
+        line(label, percent.map { "\($0)%" } ?? "--", width: 36, labelColor: .mocha, valueColor: (percent ?? 0) > 80 ? .tomato : .latte)
+    }
 
-    /// Cached by frame: the status bar sprites cycle through 12 frames, so rendering each once is enough. Images with old usage numbers are dropped.
-    @MainActor
-    static func image(
-        cupFrame: Int?, robotFrame: Int?, codexFrame: Int?, claudeUsage: Int?, agyUsage: Int?, codexUsage: Int?, showCodex: Bool, needsYou: Bool
-    ) -> NSImage {
-        let usage = [claudeUsage, agyUsage, codexUsage]
-        if usage != cachedUsage {
-            cache = [:]
-            cachedUsage = usage
+    var body: some View {
+        HStack(spacing: 6) {
+            VStack(spacing: 0) {
+                percentLine("CPU", stats.cpu)
+                percentLine("GPU", stats.gpu)
+            }
+            VStack(spacing: 0) {
+                line("▼", stats.down, width: 27, labelColor: .crema)
+                line("▲", stats.up, width: 27, labelColor: .sky)
+            }
         }
-        let key = "\(cupFrame ?? -1)/\(robotFrame ?? -1)/\(codexFrame ?? -1)/\(showCodex)/\(needsYou)"
-        if let cached = cache[key] { return cached }
-        let renderer = ImageRenderer(content: MenuBarLabel(
-            cupFrame: cupFrame, robotFrame: robotFrame, codexFrame: codexFrame,
-            claudeUsage: claudeUsage, agyUsage: agyUsage, codexUsage: codexUsage, showCodex: showCodex, needsYou: needsYou
-        ))
-        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
-        let image = renderer.nsImage ?? NSImage()
-        image.isTemplate = false
-        cache[key] = image
+    }
+}
+
+/// Draws the status item as a non-template image; a plain SwiftUI label is recoloured monochrome by the menu bar.
+/// Agents and numbers are rendered apart, because the sprites repeat every 12 frames while the numbers keep changing.
+@MainActor
+enum MenuBarImage {
+    private static var agentImages: [MenuBarAgents: NSImage] = [:]
+    private static var numbers: (stats: MenuBarStats, image: NSImage)?
+    private static var last: (agents: NSImage, numbers: NSImage, image: NSImage)?
+
+    static func image(agents: MenuBarAgents, stats: MenuBarStats) -> NSImage {
+        let agentImage = agentImages[agents] ?? render(agents)
+        agentImages[agents] = agentImage
+        if numbers?.stats != stats { numbers = (stats, render(MenuBarNumbers(stats: stats))) }
+        guard let numberImage = numbers?.image else { return agentImage }
+        if let last, last.agents === agentImage, last.numbers === numberImage { return last.image }
+
+        let padding = NSSize(width: 5, height: 2)
+        let gap: CGFloat = 6
+        let height = max(agentImage.size.height, numberImage.size.height)
+        let size = NSSize(width: agentImage.size.width + gap + numberImage.size.width + 2 * padding.width, height: height + 2 * padding.height)
+        let image = NSImage(size: size, flipped: false) { bounds in
+            NSColor(Color.roast).setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+            agentImage.draw(at: NSPoint(x: padding.width, y: ((size.height - agentImage.size.height) / 2).rounded()), from: .zero, operation: .sourceOver, fraction: 1)
+            numberImage.draw(at: NSPoint(x: padding.width + agentImage.size.width + gap, y: ((size.height - numberImage.size.height) / 2).rounded()), from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        last = (agentImage, numberImage, image)
         return image
+    }
+
+    private static func render(_ view: some View) -> NSImage {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        return renderer.nsImage ?? NSImage()
     }
 }
 

@@ -4,7 +4,7 @@ import IOKit
 import IslandCore
 import Network
 
-/// Separate from IslandModel for the same reason as LocalModelMonitor: its updates must not redraw the menu bar icon.
+/// Separate from IslandModel so that its updates redraw only the tiles and the menu bar numbers.
 @MainActor
 final class SystemMonitor: ObservableObject {
     static let historyLength = 20
@@ -12,6 +12,7 @@ final class SystemMonitor: ObservableObject {
     struct Reading: Equatable, Sendable {
         var cpu: [CPULoad] = []
         var cpuCelsius: Double?
+        var gpuPercent: Int?
         var memory: MemoryUsage?
         var memoryPressure = MemoryPressure.normal
         var swapBytes: UInt64 = 0
@@ -35,6 +36,7 @@ final class SystemMonitor: ObservableObject {
     private let thermometer = CPUThermometer()
     private let pathMonitor = NWPathMonitor()
     private var lastTicks: CPUTicks?
+    private var lastGPUTimes: (byPid: [pid_t: UInt64], uptime: TimeInterval)?
     private var lastNetwork: (counters: NetworkCounters, uptime: TimeInterval)?
     private var timer: Timer?
 
@@ -53,6 +55,9 @@ final class SystemMonitor: ObservableObject {
         let celsius = await thermometer.celsius()
         var next = reading
         next.cpuCelsius = celsius
+        let gpuTimes = (byPid: GPUTime.byPid(), uptime: ProcessInfo.processInfo.systemUptime)
+        next.gpuPercent = lastGPUTimes.map { Self.gpuPercent(from: $0.byPid, to: gpuTimes.byPid, seconds: gpuTimes.uptime - $0.uptime) }
+        lastGPUTimes = gpuTimes
         next.memory = Self.memory()
         next.memoryPressure = Self.sysctlValue("kern.memorystatus_vm_pressure_level", Int32(0)).flatMap(MemoryPressure.init) ?? .normal
         next.swapBytes = Self.sysctlValue("vm.swapusage", xsw_usage())?.xsu_used ?? 0
@@ -114,6 +119,14 @@ final class SystemMonitor: ObservableObject {
         guard hostStatistics(&info, { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, $1) }) else { return nil }
         // Order fixed by CPU_STATE_USER, CPU_STATE_SYSTEM, CPU_STATE_IDLE, CPU_STATE_NICE.
         return CPUTicks(user: info.cpu_ticks.0, system: info.cpu_ticks.1, idle: info.cpu_ticks.2, nice: info.cpu_ticks.3)
+    }
+
+    /// Adds up the processes because the driver's own "Device Utilization %" reads far too high: 82% under a measured load of 42%.
+    private static func gpuPercent(from before: [pid_t: UInt64], to now: [pid_t: UInt64], seconds: Double) -> Int {
+        let shares = now.compactMap { pid, time in
+            before[pid].flatMap { LocalModelScan.busyPercent(from: $0, to: time, seconds: seconds) }
+        }
+        return Int(min(100, shares.reduce(0, +)).rounded())
     }
 
     private static func memory() -> MemoryUsage? {

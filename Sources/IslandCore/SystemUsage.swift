@@ -80,4 +80,13 @@ public struct NetworkRate: Equatable, Sendable {
         if kilobits < 999_950 { return String(format: "%.1f Mb/s", kilobits / 1000) }
         return String(format: "%.1f Gb/s", kilobits / 1_000_000)
     }
+
+    /// At most four characters, for the menu bar: 64K, 1.2M, 100M, 2.5G.
+    public static func shortText(bitsPerSecond: Double) -> String {
+        let kilobits = bitsPerSecond / 1000
+        if kilobits < 999.5 { return String(format: "%.0fK", kilobits) }
+        if kilobits < 9950 { return String(format: "%.1fM", kilobits / 1000) }
+        if kilobits < 999_500 { return String(format: "%.0fM", kilobits / 1000) }
+        return String(format: "%.1fG", kilobits / 1_000_000)
+    }
 }

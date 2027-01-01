@@ -39,4 +39,9 @@ final class SystemUsageTests: XCTestCase {
         XCTAssertEqual(NetworkRate.text(bitsPerSecond: 100_440_000), "100.4 Mb/s")
         XCTAssertEqual(NetworkRate.text(bitsPerSecond: 999_960_000), "1.0 Gb/s")
     }
+
+    func testShortNetworkRateTextNeverExceedsFourCharacters() {
+        let texts = [0, 999_400, 999_600, 9_940_000, 9_960_000, 999_400_000, 999_600_000, 2_500_000_000].map(NetworkRate.shortText)
+        XCTAssertEqual(texts, ["0K", "999K", "1.0M", "9.9M", "10M", "999M", "1.0G", "2.5G"])
+    }
 }

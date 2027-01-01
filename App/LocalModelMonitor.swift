@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import IOKit
 import IslandCore
 
 /// Separate from IslandModel because DoppioApp observes that one, and every poll would redraw the menu bar icon.
@@ -58,7 +57,7 @@ final class LocalModelMonitor: ObservableObject {
             reading.ollamaNames = await fetchOllamaNames()
         }
         let usage = Dictionary(uniqueKeysWithValues: processes.compactMap { process in resourceUsage(of: process.pid).map { (process.pid, $0) } })
-        let now = BusyTimes(gpu: gpuTimeByPid(), cpu: usage.mapValues(cpuNanoseconds), uptime: ProcessInfo.processInfo.systemUptime)
+        let now = BusyTimes(gpu: GPUTime.byPid(), cpu: usage.mapValues(cpuNanoseconds), uptime: ProcessInfo.processInfo.systemUptime)
         reading.busyTimes = now
         for process in processes {
             let slots = await fetch("http://127.0.0.1:\(process.port)/slots")
@@ -167,32 +166,5 @@ final class LocalModelMonitor: ObservableObject {
             return mincore(map + offset, 1, &page) == 0 && Int32(page) & MINCORE_INCORE != 0
         }
         return UInt64(length) * UInt64(loaded.count) / UInt64(samples.underestimatedCount)
-    }
-
-    /// Apple does not document these registry keys, so a missing one only hides the GPU value.
-    private nonisolated static func gpuTimeByPid() -> [pid_t: UInt64] {
-        var times: [pid_t: UInt64] = [:]
-        var accelerators: io_iterator_t = 0
-        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &accelerators) == 0 else { return times }
-        defer { IOObjectRelease(accelerators) }
-        while case let accelerator = IOIteratorNext(accelerators), accelerator != 0 {
-            defer { IOObjectRelease(accelerator) }
-            var clients: io_iterator_t = 0
-            guard IORegistryEntryGetChildIterator(accelerator, kIOServicePlane, &clients) == 0 else { continue }
-            defer { IOObjectRelease(clients) }
-            while case let client = IOIteratorNext(clients), client != 0 {
-                defer { IOObjectRelease(client) }
-                // The creator reads "pid 17448, llama-server".
-                guard let creator = property("IOUserClientCreator", of: client) as? String,
-                      let pid = pid_t(creator.dropFirst("pid ".count).prefix { $0.isNumber }),
-                      let usage = property("AppUsage", of: client) as? [[String: Any]] else { continue }
-                times[pid, default: 0] += usage.compactMap { ($0["accumulatedGPUTime"] as? NSNumber)?.uint64Value }.reduce(0, +)
-            }
-        }
-        return times
-    }
-
-    private nonisolated static func property(_ key: String, of entry: io_registry_entry_t) -> Any? {
-        IORegistryEntryCreateCFProperty(entry, key as CFString, nil, 0)?.takeRetainedValue()
     }
 }
