@@ -17,6 +17,10 @@ extension Color {
     static let mint = Color(hex: 0x8FD3B6)
     static let sky = Color(hex: 0x7EB6E8)
     static let tomato = Color(hex: 0xE4572E)
+
+    static func cpuTemperature(_ celsius: Double) -> Color {
+        celsius >= 95 ? .tomato : celsius >= 80 ? .amber : .mint
+    }
 }
 
 extension Agent {

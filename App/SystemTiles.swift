@@ -29,8 +29,7 @@ private struct CPUTile: View {
     }
 
     private var temperatureColor: Color {
-        guard let celsius = reading.cpuCelsius else { return .mocha }
-        return celsius >= 95 ? .tomato : celsius >= 80 ? .amber : .mint
+        reading.cpuCelsius.map(Color.cpuTemperature) ?? .mocha
     }
 
     var body: some View {

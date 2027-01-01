@@ -51,15 +51,15 @@ struct DoppioApp: App {
 struct MenuBarStats: Equatable {
     var cpu: Int?
     var gpu: Int?
-    var down = "--"
-    var up = "--"
+    var cpuCelsius: Int?
+    var download = "--"
 
     init(_ reading: SystemMonitor.Reading) {
         cpu = reading.cpu.last.map { Int(($0.total * 100).rounded()) }
         gpu = reading.gpuPercent
+        cpuCelsius = reading.cpuCelsius.map { Int($0.rounded()) }
         if reading.connection != nil, let rate = reading.network.last {
-            down = NetworkRate.shortText(bitsPerSecond: rate.downBitsPerSecond)
-            up = NetworkRate.shortText(bitsPerSecond: rate.upBitsPerSecond)
+            download = NetworkRate.shortText(bitsPerSecond: rate.downBitsPerSecond)
         }
     }
 }
@@ -108,8 +108,11 @@ struct MenuBarNumbers: View {
                 percentLine("GPU", stats.gpu)
             }
             VStack(spacing: 0) {
-                line("▼", stats.down, width: 27, labelColor: .crema)
-                line("▲", stats.up, width: 27, labelColor: .sky)
+                line(
+                    "", stats.cpuCelsius.map { "\($0)°C" } ?? "--", width: 27, labelColor: .mocha,
+                    valueColor: stats.cpuCelsius.map { Color.cpuTemperature(Double($0)) } ?? .mocha
+                )
+                line("▼", stats.download, width: 27, labelColor: .crema)
             }
         }
     }
