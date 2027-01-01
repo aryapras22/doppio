@@ -34,7 +34,10 @@ struct DoppioApp: App {
                 cupFrame: model.isBrewing(.claude) ? frame : nil,
                 robotFrame: model.isBrewing(.agy) ? frame : nil,
                 codexFrame: model.isBrewing(.codex) ? frame : nil,
-                showCodex: model.hasLive(.codex),
+                claudeUsage: model.fiveHourUsage(.claude),
+                agyUsage: model.fiveHourUsage(.agy),
+                codexUsage: model.fiveHourUsage(.codex),
+                showCodex: model.hasLive(.codex) || model.fiveHourUsage(.codex) != nil,
                 needsYou: model.needsYou
             ))
         }
@@ -47,15 +50,27 @@ struct MenuBarLabel: View {
     let cupFrame: Int?
     let robotFrame: Int?
     let codexFrame: Int?
+    let claudeUsage: Int?
+    let agyUsage: Int?
+    let codexUsage: Int?
     let showCodex: Bool
     let needsYou: Bool
 
+    private func agent(_ sprite: Sprite, usage: Int?, color: Color) -> some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            PixelView(sprite: sprite, scale: 1.5)
+            if let usage {
+                Text("\(usage)%").font(Theme.readout(15)).foregroundStyle(usage > 80 ? Color.tomato : color).fixedSize()
+            }
+        }
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 6) {
-            PixelView(sprite: Sprites.menuBarCup(steamFrame: cupFrame), scale: 1.5)
-            PixelView(sprite: Sprites.menuBarRobot(frame: robotFrame), scale: 1.5)
+        HStack(alignment: .bottom, spacing: 7) {
+            agent(Sprites.menuBarCup(steamFrame: cupFrame), usage: claudeUsage, color: .crema)
+            agent(Sprites.menuBarRobot(frame: robotFrame), usage: agyUsage, color: .mint)
             if showCodex {
-                PixelView(sprite: Sprites.menuBarCodex(frame: codexFrame), scale: 1.5)
+                agent(Sprites.menuBarCodex(frame: codexFrame), usage: codexUsage, color: .sky)
             }
             if needsYou { Rectangle().fill(Color.tomato).frame(width: 7, height: 7) }
         }
@@ -65,13 +80,24 @@ struct MenuBarLabel: View {
     }
 
     private static var cache: [String: NSImage] = [:]
+    private static var cachedUsage: [Int?] = []
 
-    /// Cached by frame: the status bar sprites cycle through 12 frames, so rendering each once is enough.
+    /// Cached by frame: the status bar sprites cycle through 12 frames, so rendering each once is enough. Images with old usage numbers are dropped.
     @MainActor
-    static func image(cupFrame: Int?, robotFrame: Int?, codexFrame: Int?, showCodex: Bool, needsYou: Bool) -> NSImage {
+    static func image(
+        cupFrame: Int?, robotFrame: Int?, codexFrame: Int?, claudeUsage: Int?, agyUsage: Int?, codexUsage: Int?, showCodex: Bool, needsYou: Bool
+    ) -> NSImage {
+        let usage = [claudeUsage, agyUsage, codexUsage]
+        if usage != cachedUsage {
+            cache = [:]
+            cachedUsage = usage
+        }
         let key = "\(cupFrame ?? -1)/\(robotFrame ?? -1)/\(codexFrame ?? -1)/\(showCodex)/\(needsYou)"
         if let cached = cache[key] { return cached }
-        let renderer = ImageRenderer(content: MenuBarLabel(cupFrame: cupFrame, robotFrame: robotFrame, codexFrame: codexFrame, showCodex: showCodex, needsYou: needsYou))
+        let renderer = ImageRenderer(content: MenuBarLabel(
+            cupFrame: cupFrame, robotFrame: robotFrame, codexFrame: codexFrame,
+            claudeUsage: claudeUsage, agyUsage: agyUsage, codexUsage: codexUsage, showCodex: showCodex, needsYou: needsYou
+        ))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         let image = renderer.nsImage ?? NSImage()
         image.isTemplate = false

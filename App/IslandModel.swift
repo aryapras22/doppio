@@ -150,6 +150,16 @@ final class IslandModel: ObservableObject {
     }
     var visibleAgyUsage: [AgyQuotaBucket] { AgyUsage.visible(agyUsage) }
 
+    /// Used share of the agent's 5-hour limit in whole percent, nil until it is known.
+    func fiveHourUsage(_ agent: Agent) -> Int? {
+        let percentage = switch agent {
+        case .claude: claudeLoggedOut ? nil : store.rateLimits?.fiveHour?.usedPercentage
+        case .agy: visibleAgyUsage.first { $0.window == .fiveHour }?.usedPercentage
+        case .codex: codexUsage?.fiveHour?.usedPercentage
+        }
+        return percentage.map { Int($0.rounded()) }
+    }
+
     var mode: IslandMode {
         IslandMode.current(expanded: expanded, pinned: pinned, peeking: peek != nil)
     }
