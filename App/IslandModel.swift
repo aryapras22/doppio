@@ -98,7 +98,8 @@ final class IslandModel: ObservableObject {
     init() {
         replayRunningBuilders()
         let server = SocketServer { [weak self] event in
-            Task { @MainActor in self?.handle(event) }
+            // The main queue keeps the events in order; separate tasks promise no order.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.handle(event) } }
         }
         do { try server.start() } catch { NSLog("island socket failed: \(error)") }
         self.server = server
@@ -534,13 +535,7 @@ final class IslandModel: ObservableObject {
             guard let self else { return }
             let state = self.transcripts[sessionId] ?? TranscriptState()
             let updated: TranscriptState? = await Task.detached(priority: .utility) {
-                guard let chunk = Self.readTranscriptChunk(path: path, offset: state.offset), !chunk.isEmpty else {
-                    return nil
-                }
-                var next = state
-                next.tally.ingest(chunk)
-                next.offset += UInt64(chunk.count)
-                return next
+                Self.readNewLines(path: path, after: state)
             }.value
             guard let updated else { return }
             self.transcripts[sessionId] = updated
@@ -551,17 +546,24 @@ final class IslandModel: ObservableObject {
         }
     }
 
-    private nonisolated static func readTranscriptChunk(path: String, offset: UInt64) -> Data? {
+    /// Nil when nothing was added. Reads in pieces because transcripts of long sessions grow to hundreds of megabytes.
+    private nonisolated static func readNewLines(path: String, after state: TranscriptState) -> TranscriptState? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
-        do {
-            let size = try handle.seekToEnd()
-            guard size > offset else { return nil }
-            try handle.seek(toOffset: offset)
-            return try handle.readToEnd()
-        } catch {
-            return nil
+        guard (try? handle.seek(toOffset: state.offset)) != nil else { return nil }
+        var next = state
+        var reachedEnd = false
+        while !reachedEnd {
+            autoreleasepool {
+                guard let piece = try? handle.read(upToCount: 1 << 20), !piece.isEmpty else {
+                    reachedEnd = true
+                    return
+                }
+                next.tally.ingest(piece)
+                next.offset += UInt64(piece.count)
+            }
         }
+        return next.offset > state.offset ? next : nil
     }
 
     private func replayRunningBuilders() {

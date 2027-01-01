@@ -17,6 +17,7 @@ public func makeSockAddr(_ path: String) throws -> sockaddr_un {
 }
 
 /// Accepts connections on a Unix socket and delivers one decoded BridgeEvent per newline-terminated line.
+/// Reads one connection at a time: every hook opens its own, and a Stop that overtakes the hook before it would leave the session brewing.
 public final class SocketServer: @unchecked Sendable {
     private let path: String
     private let onEvent: @Sendable (BridgeEvent) -> Void
@@ -38,7 +39,7 @@ public final class SocketServer: @unchecked Sendable {
             }
         }
         guard bound == 0 else { close(fd); throw SocketError.syscall("bind", errno) }
-        guard listen(fd, 32) == 0 else { close(fd); throw SocketError.syscall("listen", errno) }
+        guard listen(fd, SOMAXCONN) == 0 else { close(fd); throw SocketError.syscall("listen", errno) }
         listenFd = fd
         Thread.detachNewThread { [self] in acceptLoop(fd) }
     }
@@ -47,24 +48,29 @@ public final class SocketServer: @unchecked Sendable {
         while true {
             let client = accept(fd, nil, nil)
             if client < 0 { if errno == EINTR { continue } else { return } }
-            DispatchQueue.global().async { [self] in read(client) }
+            read(client)
         }
     }
 
     private func read(_ client: Int32) {
         defer { close(client) }
-        var buffer = Data()
-        var chunk = [UInt8](repeating: 0, count: 4096)
+        // A sender that hangs must not block the ones behind it for long.
+        var timeout = timeval(tv_sec: 1, tv_usec: 0)
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var line = Data()
+        var chunk = [UInt8](repeating: 0, count: 65536)
         let decoder = JSONDecoder()
         while true {
             let n = Darwin.read(client, &chunk, chunk.count)
             if n <= 0 { break }
-            buffer.append(chunk, count: n)
-            while let nl = buffer.firstIndex(of: 0x0A) {
-                let line = buffer[buffer.startIndex..<nl]
-                buffer.removeSubrange(buffer.startIndex...nl)
+            var unread = chunk[..<n]
+            while let newline = unread.firstIndex(of: 0x0A) {
+                line.append(contentsOf: unread[..<newline])
+                unread = unread[(newline + 1)...]
                 if let event = try? decoder.decode(BridgeEvent.self, from: line) { onEvent(event) }
+                line.removeAll(keepingCapacity: true)
             }
+            line.append(contentsOf: unread)
         }
     }
 }
