@@ -44,6 +44,7 @@ final class IslandModel: ObservableObject {
 
     let menuTicker = FrameTicker()
     let localModels = LocalModelMonitor()
+    let system = SystemMonitor()
     @Published private(set) var store = SessionStore() {
         didSet { menuTicker.run(isBrewing(.claude) || isBrewing(.agy) || isBrewing(.codex)) }
     }

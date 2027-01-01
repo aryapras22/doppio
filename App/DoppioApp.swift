@@ -103,6 +103,7 @@ struct MenuView: View {
             }
             .frame(height: 180)
             Divider().overlay(Color.roast)
+            SystemTiles(monitor: model.system)
             LocalModelsSection(monitor: model.localModels)
             Divider().overlay(Color.roast)
             UsageSectionsView(model: model, inlineReset: false, collapsible: false)
