@@ -43,6 +43,7 @@ final class IslandModel: ObservableObject {
     static let peekSeconds = 4.0
 
     let menuTicker = FrameTicker()
+    let localModels = LocalModelMonitor()
     @Published private(set) var store = SessionStore() {
         didSet { menuTicker.run(isBrewing(.claude) || isBrewing(.agy) || isBrewing(.codex)) }
     }
@@ -80,13 +81,13 @@ final class IslandModel: ObservableObject {
     private var server: SocketServer?
     private var sweepTimer: Timer?
     private var agyUsageTimer: Timer?
-    private var agyScanTimer: Timer?
+    private var processScanTimer: Timer?
     private var codexScanTimer: Timer?
     private var agyUsageRefreshWork: DispatchWorkItem?
     private var codexUsageRefreshWork: DispatchWorkItem?
     private var isFetchingAgyUsage = false
     private var isFetchingClaudeUsage = false
-    private var isScanningAgy = false
+    private var isScanningProcesses = false
     private var isScanningCodexUsage = false
     private var codexScanCache: [String: CodexUsage.CachedSnapshot] = [:]
     private var peekClear: DispatchWorkItem?
@@ -118,8 +119,8 @@ final class IslandModel: ObservableObject {
                 self?.refreshCodexUsage()
             }
         }
-        agyScanTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshIdleAgy() }
+        processScanTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.scanProcesses() }
         }
         codexScanTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshCodexUsage() }
@@ -127,7 +128,7 @@ final class IslandModel: ObservableObject {
         refreshAgyUsage()
         refreshClaudeUsage()
         refreshCodexUsage()
-        refreshIdleAgy()
+        scanProcesses()
     }
 
     // MARK: derived state
@@ -404,25 +405,26 @@ final class IslandModel: ObservableObject {
         return .authStatus(loggedIn)
     }
 
-    private func refreshIdleAgy() {
-        guard !isScanningAgy else { return }
-        isScanningAgy = true
+    private func scanProcesses() {
+        guard !isScanningProcesses else { return }
+        isScanningProcesses = true
         Task { [weak self] in
-            let procs = await Task.detached(priority: .utility) {
-                Self.scanInteractiveAgy()
+            let scan = await Task.detached(priority: .utility) { () -> (ps: String, agy: [AgyProcess])? in
+                guard let ps = Self.runOutput("/bin/ps", ["-axo", "pid=,command="]) else { return nil }
+                return (ps, Self.interactiveAgy(psOutput: ps))
             }.value
             guard let self else { return }
-            self.isScanningAgy = false
-            guard let procs else { return }
+            self.isScanningProcesses = false
+            guard let (ps, procs) = scan else { return }
+            self.localModels.update(psOutput: ps)
             var updated = self.store
             updated.syncIdleAgy(procs, now: Date().timeIntervalSince1970)
             if updated != self.store { self.store = updated }
         }
     }
 
-    private nonisolated static func scanInteractiveAgy() -> [AgyProcess]? {
-        guard let ps = runOutput("/bin/ps", ["-axo", "pid=,command="]) else { return nil }
-        return AgyProcessScan.interactivePids(psOutput: ps).map { pid in
+    private nonisolated static func interactiveAgy(psOutput: String) -> [AgyProcess] {
+        AgyProcessScan.interactivePids(psOutput: psOutput).map { pid in
             AgyProcess(pid: pid, cwd: processCwd(pid: pid))
         }
     }

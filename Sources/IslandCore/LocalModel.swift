@@ -36,6 +36,33 @@ public enum LocalModelScan {
         }
     }
 
+    /// Nil when the server gives no slot list, for example while the model is still loading.
+    public static func isBusy(slots: Data) -> Bool? {
+        struct Slot: Decodable { let is_processing: Bool }
+        return (try? JSONDecoder().decode([Slot].self, from: slots))?.contains { $0.is_processing }
+    }
+
+    public static func ollamaLoadedNames(ps: Data) -> [String] {
+        struct Response: Decodable {
+            struct Model: Decodable { let name: String }
+            let models: [Model]
+        }
+        return (try? JSONDecoder().decode(Response.self, from: ps))?.models.map(\.name) ?? []
+    }
+
+    public static func ollamaBlob(show: Data) -> String? {
+        struct Response: Decodable { let modelfile: String }
+        return (try? JSONDecoder().decode(Response.self, from: show))?.modelfile
+            .split(separator: "\n").first { $0.hasPrefix("FROM ") }
+            .map { String($0.dropFirst("FROM ".count)) }
+    }
+
+    /// The counter drops when a process closes a GPU client, so a negative change counts as no use.
+    public static func gpuPercent(from previous: UInt64, to current: UInt64, seconds: Double) -> Double {
+        guard current > previous, seconds > 0 else { return 0 }
+        return Double(current - previous) / 1e9 / seconds * 100
+    }
+
     /// `ps` drops the quotes around arguments, so a value with spaces runs until the next flag.
     private static func value(of flags: Set<String>, in args: ArraySlice<Substring>) -> String? {
         guard let flag = args.firstIndex(where: { flags.contains(String($0)) }) else { return nil }

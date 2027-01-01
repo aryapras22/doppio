@@ -21,4 +21,22 @@ final class LocalModelTests: XCTestCase {
             LocalModelProcess(pid: 904, name: "sha256-3e4c", port: 55767, ollamaBlob: blob),
         ])
     }
+
+    func testReadsBusyStateFromSlots() {
+        func busy(_ json: String) -> Bool? { LocalModelScan.isBusy(slots: Data(json.utf8)) }
+        XCTAssertEqual(busy(#"[{"id":0,"is_processing":false},{"id":1,"is_processing":true}]"#), true)
+        XCTAssertEqual(busy(#"[{"id":0,"is_processing":false}]"#), false)
+        XCTAssertNil(busy(#"{"error":{"code":503,"message":"Loading model","type":"unavailable_error"}}"#))
+    }
+
+    func testReadsOllamaNamesAndBlob() {
+        XCTAssertEqual(LocalModelScan.ollamaLoadedNames(ps: Data(#"{"models":[{"name":"qwen3:4b","size":1}]}"#.utf8)), ["qwen3:4b"])
+        let show = ##"{"modelfile":"# FROM qwen3:4b\n\nFROM /Users/arya/.ollama/models/blobs/sha256-3e4c\nTEMPLATE x"}"##
+        XCTAssertEqual(LocalModelScan.ollamaBlob(show: Data(show.utf8)), "/Users/arya/.ollama/models/blobs/sha256-3e4c")
+    }
+
+    func testGPUPercentIsShareOfElapsedTimeAndNeverNegative() {
+        XCTAssertEqual(LocalModelScan.gpuPercent(from: 1_000_000_000, to: 3_500_000_000, seconds: 5), 50)
+        XCTAssertEqual(LocalModelScan.gpuPercent(from: 3_000_000_000, to: 1_000_000_000, seconds: 5), 0)
+    }
 }
