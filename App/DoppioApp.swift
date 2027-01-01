@@ -186,7 +186,7 @@ struct LocalModelRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Rectangle().fill(stateColor).frame(width: 8, height: 8).padding(.top, 4)
+            BrewingSprite(isBrewing: row.isBusy == true, scale: 2.5) { Sprites.brewer(Brewer(modelName: row.name), frame: $0) }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
                     Text(row.name).font(Theme.name(13)).foregroundStyle(Color.latte)
@@ -268,7 +268,7 @@ struct MenuRow: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
-                Rectangle().fill(session.stateColor).frame(width: 8, height: 8).padding(.top, 4)
+                PixelView(sprite: Sprites.robot(for: session.agent), scale: 2)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(rowLabel).font(Theme.name(13)).foregroundStyle(Color.latte).lineLimit(1)
                     Text("\(session.model ?? "unknown model") · \(session.contextText)")

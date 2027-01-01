@@ -187,17 +187,10 @@ extension Session {
 struct CupView: View {
     let session: Session
     var scale: CGFloat = 3
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let brewing = session.state == .working || session.state == .runningTool
-        if brewing && !reduceMotion {
-            TimelineView(.periodic(from: .now, by: 0.4)) { timeline in
-                let frame = Int(timeline.date.timeIntervalSinceReferenceDate / 0.4) % 3
-                PixelView(sprite: Sprites.cup(contextPercent: session.contextPercent, fillColor: session.cupFillColor, steamFrame: frame), scale: scale)
-            }
-        } else {
-            PixelView(sprite: Sprites.cup(contextPercent: session.contextPercent, fillColor: session.cupFillColor, steamFrame: nil), scale: scale)
+        BrewingSprite(isBrewing: session.state == .working || session.state == .runningTool, scale: scale) { frame in
+            Sprites.cup(contextPercent: session.contextPercent, fillColor: session.cupFillColor, steamFrame: frame)
         }
     }
 }

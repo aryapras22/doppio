@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import IOKit
 import IslandCore
+import Network
 
 /// Separate from IslandModel for the same reason as LocalModelMonitor: its updates must not redraw the menu bar icon.
 @MainActor
@@ -14,6 +15,16 @@ final class SystemMonitor: ObservableObject {
         var memory: MemoryUsage?
         var memoryPressure = MemoryPressure.normal
         var swapBytes: UInt64 = 0
+        /// Nil while offline.
+        var connection: Connection?
+        var network: [NetworkRate] = []
+    }
+
+    struct Connection: Equatable, Sendable {
+        let interface: String
+        let index: Int
+        let isWiFi: Bool
+        let address: String?
     }
 
     enum MemoryPressure: Int32, Sendable {
@@ -22,13 +33,19 @@ final class SystemMonitor: ObservableObject {
 
     @Published private(set) var reading = Reading()
     private let thermometer = CPUThermometer()
+    private let pathMonitor = NWPathMonitor()
     private var lastTicks: CPUTicks?
+    private var lastNetwork: (counters: NetworkCounters, uptime: TimeInterval)?
     private var timer: Timer?
 
     init() {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.update() }
         }
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            MainActor.assumeIsolated { self?.connectionChanged(path) }
+        }
+        pathMonitor.start(queue: .main)
         Task { await update() }
     }
 
@@ -45,7 +62,51 @@ final class SystemMonitor: ObservableObject {
             }
             lastTicks = ticks
         }
+        if let connection = next.connection, let counters = Self.networkCounters(interfaceIndex: connection.index) {
+            let uptime = ProcessInfo.processInfo.systemUptime
+            if let lastNetwork, let rate = NetworkRate(from: lastNetwork.counters, to: counters, seconds: uptime - lastNetwork.uptime) {
+                next.network = (next.network + [rate]).suffix(Self.historyLength)
+            }
+            lastNetwork = (counters, uptime)
+        }
         reading = next
+    }
+
+    /// Follows the Wi-Fi or Ethernet port in use. VPN traffic passes through that port as well, so counting the VPN too would double it.
+    private func connectionChanged(_ path: NWPath) {
+        let port = path.availableInterfaces.first { $0.type == .wifi || $0.type == .wiredEthernet }
+        let connection = port.map {
+            Connection(interface: $0.name, index: $0.index, isWiFi: $0.type == .wifi, address: Self.localAddress(interface: $0.name))
+        }
+        guard connection != reading.connection else { return }
+        if connection?.index != reading.connection?.index {
+            lastNetwork = nil
+            reading.network = []
+        }
+        reading.connection = connection
+    }
+
+    /// Not NET_RT_IFLIST2 or getifaddrs: those give apps only the low 32 bits of each counter.
+    private static func networkCounters(interfaceIndex: Int) -> NetworkCounters? {
+        var name = [CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, Int32(interfaceIndex), IFDATA_GENERAL]
+        var info = ifmibdata()
+        var size = MemoryLayout<ifmibdata>.size
+        guard sysctl(&name, UInt32(name.count), &info, &size, nil, 0) == 0 else { return nil }
+        return NetworkCounters(received: info.ifmd_data.ifi_ibytes, sent: info.ifmd_data.ifi_obytes)
+    }
+
+    private static func localAddress(interface: String) -> String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        for entry in sequence(first: list, next: { $0?.pointee.ifa_next }) {
+            guard let entry = entry?.pointee, let address = entry.ifa_addr,
+                  address.pointee.sa_family == UInt8(AF_INET), String(cString: entry.ifa_name) == interface else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let status = getnameinfo(address, socklen_t(address.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
+            return status == 0 ? String(cString: host) : nil
+        }
+        return nil
     }
 
     private static func cpuTicks() -> CPUTicks? {
@@ -76,7 +137,7 @@ final class SystemMonitor: ObservableObject {
         } == KERN_SUCCESS
     }
 
-    private static func sysctlValue<T>(_ name: String, _ initial: T) -> T? {
+    private static func sysctlValue<T: BitwiseCopyable>(_ name: String, _ initial: T) -> T? {
         var value = initial
         var size = MemoryLayout<T>.size
         return sysctlbyname(name, &value, &size, nil, 0) == 0 ? value : nil

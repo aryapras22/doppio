@@ -1,3 +1,5 @@
+import Foundation
+
 public struct CPUTicks: Equatable, Sendable {
     public var user: UInt32
     public var system: UInt32
@@ -47,5 +49,35 @@ public struct MemoryUsage: Equatable, Sendable {
         wiredBytes = wiredPages * pageSize
         compressedBytes = compressedPages * pageSize
         self.totalBytes = totalBytes
+    }
+}
+
+/// Bytes that one network interface has moved since it came up.
+public struct NetworkCounters: Equatable, Sendable {
+    public var received: UInt64
+    public var sent: UInt64
+
+    public init(received: UInt64, sent: UInt64) {
+        self.received = received
+        self.sent = sent
+    }
+}
+
+public struct NetworkRate: Equatable, Sendable {
+    public var downBitsPerSecond: Double
+    public var upBitsPerSecond: Double
+
+    /// Nil when no time passed, or when the interface was reset and its counters started over.
+    public init?(from before: NetworkCounters, to after: NetworkCounters, seconds: Double) {
+        guard seconds > 0, after.received >= before.received, after.sent >= before.sent else { return nil }
+        downBitsPerSecond = Double(after.received - before.received) * 8 / seconds
+        upBitsPerSecond = Double(after.sent - before.sent) * 8 / seconds
+    }
+
+    public static func text(bitsPerSecond: Double) -> String {
+        let kilobits = bitsPerSecond / 1000
+        if kilobits < 999.5 { return String(format: "%.0f Kb/s", kilobits) }
+        if kilobits < 999_950 { return String(format: "%.1f Mb/s", kilobits / 1000) }
+        return String(format: "%.1f Gb/s", kilobits / 1_000_000)
     }
 }
