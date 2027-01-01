@@ -103,6 +103,8 @@ struct MenuView: View {
             }
             .frame(height: 180)
             Divider().overlay(Color.roast)
+            LocalModelsSection(monitor: model.localModels)
+            Divider().overlay(Color.roast)
             UsageSectionsView(model: model, inlineReset: false, collapsible: false)
             Divider().overlay(Color.roast)
             HStack {
@@ -128,6 +130,71 @@ struct MenuView: View {
         .padding(12)
         .frame(width: 320, alignment: .leading)
         .background(Color.espresso)
+    }
+}
+
+struct LocalModelsSection: View {
+    @ObservedObject var monitor: LocalModelMonitor
+
+    private var totalText: String {
+        let used = monitor.rows.compactMap(\.memoryBytes).reduce(0, +)
+        return "\(Self.gigabytes(used)) / \(ProcessInfo.processInfo.physicalMemory >> 30) GB"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("LOCAL MODELS").font(Theme.readout(14))
+                Spacer()
+                Text(totalText).font(Theme.readout(14))
+            }
+            .foregroundStyle(Color.mocha)
+            // Fixed height for the same reason as the session list: models come and go while the window is open.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if monitor.rows.isEmpty {
+                        Text("NO MODELS RUNNING").font(Theme.readout(16)).foregroundStyle(Color.mocha)
+                    }
+                    ForEach(monitor.rows) { LocalModelRow(row: $0) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 76)
+        }
+    }
+
+    static func gigabytes(_ bytes: UInt64) -> String {
+        String(format: "%.1f", Double(bytes) / Double(1 << 30))
+    }
+}
+
+struct LocalModelRow: View {
+    let row: LocalModelMonitor.Row
+
+    private var stateLabel: String {
+        row.isBusy.map { $0 ? "BREWING" : "ON THE WARMER" } ?? "--"
+    }
+
+    private var stateColor: Color {
+        row.isBusy == true ? .amber : .mocha
+    }
+
+    private var detail: String {
+        let memory = row.memoryBytes.map { "\(LocalModelsSection.gigabytes($0)) GB" }
+        let gpu = row.gpuPercent.map { "GPU \(Int($0.rounded()))%" }
+        return [memory, gpu].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Rectangle().fill(stateColor).frame(width: 8, height: 8).padding(.top, 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.name).font(Theme.name(13)).foregroundStyle(Color.latte).lineLimit(1)
+                Text(detail).font(Theme.readout(12)).foregroundStyle(Color.mocha).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(stateLabel).font(Theme.readout(14)).foregroundStyle(stateColor).lineLimit(1)
+        }
     }
 }
 
